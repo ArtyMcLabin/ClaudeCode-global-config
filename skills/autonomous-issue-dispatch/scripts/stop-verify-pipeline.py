@@ -222,7 +222,22 @@ if not deployed:
         "DEPLOYMENT was not detected. Dev-loop SOP requires deploying after tests pass."
     )
 
-if not qa_submitted and not qa_waived:
+# ── Check if qa-submission skill exists in the project ──
+# qa-submission is per-project. Only enforce QA submission if the skill file actually exists.
+qa_skill_exists = False
+if edited_file_paths:
+    # Infer project root from first edited file by walking up to find .claude/
+    _candidate = os.path.dirname(os.path.abspath(edited_file_paths[0]))
+    for _ in range(20):  # max depth guard
+        if os.path.isdir(os.path.join(_candidate, ".claude", "skills", "qa-submission")):
+            qa_skill_exists = True
+            break
+        _parent = os.path.dirname(_candidate)
+        if _parent == _candidate:
+            break
+        _candidate = _parent
+
+if qa_skill_exists and not qa_submitted and not qa_waived:
     issues.append(
         "QA SUBMISSION was not detected. Dev-loop SOP: EVERY change gets submitted "
         "to QA. No exceptions. Run the qa-submission skill now."

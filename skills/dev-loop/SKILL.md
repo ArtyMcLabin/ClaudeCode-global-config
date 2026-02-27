@@ -62,7 +62,7 @@ ANY code change request
 | 4 | **Test** | ✅ | ✅ | ✅ | Run test suite. Add/update tests if touching testable logic. |
 | 5 | **Commit** | ✅ | ✅ | ✅ | Commit with descriptive message. |
 | 6 | **Deploy** | ✅ | ✅ | ✅ | Per repo's deploy mode (auto-prod, auto-stage, approval-required). |
-| 7 | **QA Submit** | ✅ | ✅ | ✅ | Invoke the project's `qa-submission` skill (`.claude/skills/qa-submission/SKILL.md`). Do NOT post to Slack directly. If no skill exists, report gap to orchestrator. **No exceptions.** |
+| 7 | **QA Submit** | ✅ | ✅ | ✅ | **If project has `.claude/skills/qa-submission/SKILL.md`:** invoke it. Do NOT post to Slack directly. **If no skill exists:** skip this step silently (not all repos have a QA workflow). |
 | 8 | **Report** | ✅ | ✅ | ✅ | Tell user: what changed, deployed (yes/no), QA status. |
 
 **Steps 4-7 are MANDATORY for every code change.** The Stop hook enforces this.
@@ -132,7 +132,7 @@ The qa-submission skill encapsulates the full QA workflow (GitHub issue, Slack f
 **Wrong:** Call Slack MCP tools directly to post a QA message
 **Wrong:** Skip QA because "it's a small fix"
 
-If the current project has no qa-submission skill, report this gap to the orchestrator rather than improvising.
+If the current project has no qa-submission skill, skip QA submission silently. Not all repos have a QA workflow — this is expected, not a gap.
 
 ---
 
