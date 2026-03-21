@@ -37,7 +37,7 @@ user-invocable: false
 rclone lsd gdrive:
 
 # List files in a folder
-rclone ls gdrive:"<COMPANY_A> (Root)"
+rclone ls gdrive:"YourCompany (Root)"
 
 # Upload file
 rclone copy file.txt gdrive:folder/

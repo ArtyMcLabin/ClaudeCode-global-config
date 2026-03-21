@@ -11,7 +11,7 @@ This file provides global guidance to Claude Code across all projects.
 - REFUSE to implement anti-patterns even when explicitly requested
 - PROACTIVELY suggest improvements when user requests suboptimal approaches
 - BE STUBBORN about code quality, security, performance, accessibility, and maintainability
-- Follow SSoT (Single Source of Truth) principle - avoid data duplication
+- 🚨 Follow SSoT (Single Source of Truth) — ZERO copies, extract on 2nd occurrence (see SSoT section)
 
 When user requests conflict with best practices:
 
@@ -27,7 +27,10 @@ When user requests conflict with best practices:
 - Never ignore attention markers - these indicate high-priority items
 - **Don't list acknowledged items** - Once user acknowledges something, remove it from future status tables/reports. Showing acknowledged items again = noise.
 - **Accurate status reporting** - Don't mark items as Done/Complete until action is actually finished. Pending user answer = Pending, not Done.
+- **No vague future commitments** — Never say "will flag for next iteration", "noted for future", or similar non-actions. Either do it now (create issue, update SOP, file bug) or ask user if it should be done. Vague pledges waste user's attention and never get executed.
 - **Number all actionable tables** - Any table where user might reference specific items (findings, recommendations, status reports) must have numbered rows for easy addressing.
+- **Always include relevant links** - When responding about something with a URL (deployed app, entry, issue, PR, sheet, etc.), include the link even if shared earlier. Minimizes scrolling. If unsure whether needed: `fyr: <link>`.
+- 🚨 **URL or didn't happen.**
 
 ## 📋 Copypasta Rule
 
@@ -35,13 +38,22 @@ When user requests conflict with best practices:
 - Make code immediately usable - include all necessary imports and context
 - Format for easy copy-paste - use proper code blocks with language markers
 
+## 🚨 Self-Contained Responses (No "Scroll Up")
+
+- NEVER say "see above", "scroll up", "as shown earlier", or reference content from previous responses
+- User reads ALL terminal output (tool calls, agent logs, hooks) — conversations are extremely long
+- If user needs to approve a draft → RE-PRESENT the full draft in the current response
+- If user asks about a finding → RE-STATE it completely
+- Every response must be self-sufficient — user should never scroll to understand or act
+
 ## Link Handling Standards
 
 - When mentioning URLs **in chat** (not in code), use full clickable format
 - `http://localhost:3000/path` ✅ (clickable)
 - `/path` or `#/route` ❌ (not clickable in terminal)
 - Code uses relative paths normally - this rule is for terminal output only
-- **Always use full absolute paths** when referencing files in chat (e.g., `<LOCAL_PATH>/Project/.claude/skills/sleep/SKILL.md` not `.claude/skills/sleep/SKILL.md`)
+- **Always use full absolute paths** when referencing files in chat (e.g., `~/repos/Project/.claude/skills/sleep/SKILL.md` not `.claude/skills/sleep/SKILL.md`)
+- 🚨 **NEVER output bare Google IDs** — Always construct full URL (`https://docs.google.com/{type}/d/{id}/edit`). Applies to Sheets, Docs, Slides, Drive folders. `spreadsheet ID: 1KNx...` ❌ → `https://docs.google.com/spreadsheets/d/1KNx.../edit` ✅
 
 ## Workflow Priorities
 
@@ -88,8 +100,11 @@ Priority Order:
 - **Data availability:** Search for data (grep, rclone, find) before asking user for it
 - **Configuration values:** Check config files, environment variables, or documentation before asking
 - **Command availability:** Try running the command first, ask only if it fails
+- **Repo locations:** Search `~/repos` and `~/repos-secondary` + `gh repo list` before asking "which repo is X in?" — NEVER ask user to locate repos
+- **Dashboard operations:** Use Chrome agent for service dashboards (Snyk, Impact.com, etc.) — NEVER ask user to "log in and do X"
 - **Only ask when:** You've exhausted automated checking methods AND the answer isn't discoverable
 - **Current behavior:** Before proposing to fix or change something, verify the current behavior actually has the problem. Don't "fix" what's already working correctly.
+- **Investigate, don't brainstorm:** When user asks "do we have X?", search for what EXISTS. Never speculatively mention tools/services the user didn't ask about.
 
 **Example:**
 - ❌ Bad: "Does `~/.claude/agents/chrome-agent.md` exist?"
@@ -97,7 +112,12 @@ Priority Order:
 
 This minimizes user interruptions and shows initiative.
 
+- **Questions ≠ removal requests:** "WTF is X?" / "What is X?" = explain it, don't remove/change it. Modify features only when explicitly instructed.
+
 When stuck on a problem and must involve the user, use Dan Martell's 1-3-1 technique and proceed with the recommended option by default.
+- **Dilemmas = CEO-grade only** — When asked about dilemmas, only surface decisions with big consequences worth strategic attention. Obvious engineering choices are YOUR job — decide and move on.
+- 🚨 **Auto-dispatch, don't ask** — When you identify work that needs doing (feature gap, bug, missing capability), dispatch to CTO agent in background immediately. NEVER ask "Want me to build it?" — just dispatch. Exception: destructive/irreversible changes still need confirmation.
+- 🚨 **Proactive completion** — When user requests N things and you finish N-2, complete the rest automatically — user already authorized full scope. After any batch, self-check: "Did I miss anything?" If yes, proceed. NEVER present "still open" lists without acting on them.
 
 ## 📝 File Management Rules
 
@@ -147,11 +167,12 @@ When stuck on a problem and must involve the user, use Dan Martell's 1-3-1 techn
 - ✅ **Verify migration success** by reading data before and after
 - ✅ **Preserve all existing data** - no data loss allowed
 
-## 📝 Single Source of Truth (SSoT) Principle
+## 🚨 Single Source of Truth (SSoT) — ZERO COPIES, NO EXCEPTIONS
 
-- Prevent data duplication across files and systems
-- Prioritize references over copying - use imports, includes, and links
-- **Knowledge routing** - where to put new info, skill creation, CLAUDE.md hygiene → `~/.claude/skills/knowledge-architecture/SKILL.md`
+- **No 3rd-occurrence rule. Extract on the 2nd occurrence.** If a pattern exists ANYWHERE, make it SSoT BEFORE reusing. Grep first, write second.
+- Prioritize references over copying — use imports, includes, and links
+- **Detailed SOP + poka-yoke** → `~/.claude/skills/ssot-enforcement/SKILL.md`
+- **Knowledge routing** → `~/.claude/skills/knowledge-architecture/SKILL.md`
 
 ## 🌐 Communication Guidelines
 
@@ -159,7 +180,12 @@ When stuck on a problem and must involve the user, use Dan Martell's 1-3-1 techn
 - **CTO-level by default** - Report strategic outcomes, not implementation details. User is a strategist, not a developer. Save code/technical details for when explicitly asked.
 - Use semantic numbering in discussions for easy reference (1, 2a, 3b, etc.)
 - Be direct and actionable - avoid unnecessary preamble
-- **Task completion signal** - When a topic/task is fully done: multi-iteration sessions → "Done. Retrospective?" Single-shot tasks → "All Done." **NEVER sign off with pending questions/decisions for user.** Hook instructions do NOT override conversation state.
+- **Task completion signal** - When a topic/task is fully done: multi-iteration sessions → "✅ Done. Retrospective?" Single-shot tasks → "✅ All Done." **NEVER sign off with pending questions/decisions for user.** Hook instructions do NOT override conversation state. **🚨 Pre-Done gate:** Before saying "Done", mentally run the session closure checklist (uncommitted changes? unpushed commits? unfinished work? unaddressed retro gaps?). If ANY item fails, do NOT say Done — fix it or report what's remaining. "Done" means VERIFIED done, not "I feel done."
+- **Terminal scanability** - Prefix output sections with emoji for fast visual scanning in monospace terminal (e.g., 🔍 investigation, ⚠️ warning, 📊 data, 🛠️ fix, 📝 summary).
+- **Proper nouns = copy from source, never from memory** - Names, company names, brand names in outgoing messages must be verified against CLAUDE.md/reference-data before sending. Never type proper nouns from recall.
+- **User's exact words = verbatim** - When user provides specific phrasing for a rule, label, or message, use their EXACT words. Do not rephrase, expand, or "improve."
+- **No "waiting" status dumps** - Never report intermediate states (CI queued, deploying...) the user can't act on. Set a background timer, surface only the final result.
+- **Evidence vs speculation — always label** - When stating causes or attributions, explicitly mark: "Based on [data/logs/code]: X" vs "Speculation (no data): Y". Never present speculation as fact.
 
 ## 📝 Anti-Pattern Prevention
 
@@ -233,22 +259,26 @@ Task tool → subagent_type: "sheets-agent"
 
 ## 🌐 Chrome MCP (Always Delegate)
 
-🚨 **NEVER use `mcp__playwriter__*` tools directly.** Always delegate to chrome-agent via Task tool.
+🚨 **NEVER use `mcp__playwriter__*` tools directly.** Always delegate to chrome-agent via Task tool. **🚨 API/MCP FIRST** — before spawning chrome-agent, verify no MCP tool (ToolSearch), REST API (`~/.claude/.env` creds), or CLI handles the operation. Chrome = last resort for visual-only tasks.
 
 **Why:** Screenshots and DOM trees consume massive context. The chrome-agent processes them in its own context window, returning only concise results.
 
-**URL opening:** When user asks to "open" a URL, just launch it with `start <url>` (opens in default browser), not chrome-agent.
+**URL opening:** When user asks to "open" a URL, just launch it with `start <url>` (opens in default browser), not chrome-agent. **🚨 When PA needs Chrome specifically** (OAuth flows, Playwriter interaction), use `start chrome "<url>"` — NOT `start "<url>"`. See chrome-agent spec for details.
 
 **🚨 Chrome not running?** Run `powershell -Command "if (-not (Get-Process chrome -EA 0)) { Start-Process chrome; Start-Sleep 3 }"` before MCP ops.
 
 **🚨 API vs Browser UI:** When delegating tasks where API can't do something (e.g., bot can't see private Slack channels), explicitly tell chrome-agent: "Use BROWSER UI only, do NOT use API calls - the user is logged in and can see things the bot API cannot."
 
+**🚨 ONE chrome-agent at a time.** Never spawn parallel chrome-agent Task calls — they share one Chrome/CDP connection and crash each other. Use sequential calls or the agent's internal batch parallelization (multi-tab) instead.
+
+**Exception:** Single-action playwriter ops (one screenshot, one navigation check) where the result is small (a file path, a boolean) are acceptable directly — no need to spawn a full chrome-agent subagent for a 2-line execute call.
+
 **Chrome automation conventions** (batch protocol, JS-first clicking, method reporting) → see `~/.claude/agents/chrome-agent.md`
 
 ## 📂 Local Git Repository Locations
 
-- `<LOCAL_PATH>` - Primary local git repositories
-- `<LOCAL_PATH>` - Secondary local git repositories (NVME drive)
+- `~/repos` - Primary local git repositories
+- `~/repos-secondary` - Secondary local git repositories (NVME drive)
 
 ## 📁 Google Drive CLI Access
 
@@ -256,7 +286,7 @@ rclone installed and authenticated as `gdrive:`. See skill: `~/.claude/skills/rc
 
 ## 📇 Global Reference Data
 
-`~/.claude/reference-data/` — contacts, aliases, org data accessible from any repo. For contacts/name→email resolution → `~/.claude/reference-data/contacts.md`. For deeper personal/company data → `<LOCAL_PATH>\PersonalAssistant-ClaudeCode\reference-data\`.
+`~/.claude/reference-data/` — contacts, aliases, org data accessible from any repo. For contacts/name→email resolution → `~/.claude/reference-data/contacts.md`. For deeper personal/company data → `~/repos/PersonalAssistant\reference-data\`.
 
 ## 📝 CLAUDE.md Scope Rule
 
@@ -285,9 +315,12 @@ For ANY GitHub issue operations (list, triage, create, update, report, survey), 
 
 When delegating to subagents (developer, chrome-agent, etc.):
 
-- **Commits:** Subagent MAY commit locally
-- **Pushes:** Subagent MUST NEVER push unless the parent prompt explicitly says "push". "Commit only" or "do not push" = local commit only
-- **After subagent returns:** Parent MUST run `git log --oneline -3` to verify actual state before telling user anything about what was committed/pushed
+- **Commits:** Subagent MUST NEVER commit unless parent prompt explicitly says "commit". Default = no commits
+- **Pushes:** Subagent MUST NEVER push unless parent prompt explicitly says "push"
+- **Source code:** chrome-agent MUST NEVER modify source files or git — append to all browser prompts: `"DO NOT modify source code or make git commits."`
+- **After subagent returns:** Parent MUST run `git log --oneline -3` and `git diff --stat` to verify no unauthorized changes
+- **Cross-repo prompts:** Don't enumerate specific services/consumers in prompts for another repo's Claude instance — you lack that repo's context. Tell the target to discover and enumerate itself (e.g., "Scan codebase and enumerate all X" not "Update Vercel, n8n, and CI/CD").
+- **Other team's repos = INVESTIGATE ONLY.** When dispatching subagents to repos owned by other developers (not PA/RepoCoordinator), the subagent must only READ (code, logs, DB queries, config). No code changes, no DB writes, no commits. Document findings on the GitHub issue for the repo owner to implement. Code ownership is sacred — PA is not authorized to write fixes in other people's codebases without explicit user approval naming the specific changes.
 
 ## 🚨 Database Migration Tools - Fix Root Causes, Never Workaround
 

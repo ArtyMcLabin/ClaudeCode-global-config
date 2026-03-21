@@ -57,13 +57,51 @@ In short: filtering/scoping instructions from the caller = follow. Format/column
 - Issues labeled `backlog` or in a backlog Kanban status
 - Issues with a **future due date** (not yet due)
 
+**🚨 `pending-qa` override-proof rule:** `pending-qa` issues are NEVER development work — they are implemented, deployed, and awaiting QA verification. Even when the caller says "all issues", "every issue", "assess complexity of all", or "survey everything" — `pending-qa` MUST NOT appear in actionable/recommended/quick-win/complexity-assessment lists. They are invisible to development recommendations. Show them ONLY when the caller explicitly asks about "pending-qa issues", "QA queue", or "what's waiting for QA".
+
 **Actionable (SHOW):**
 - Everything else: `high priority`, `medium priority`, unlabeled priority (unknown = actionable), `bug`, `enhancement`, etc.
 - Overdue or due-today issues are always actionable regardless of other labels
 
 **Fallback:** If zero actionable issues remain, show non-actionable issues with a header: "No actionable issues. Showing backlog:"
 
-### Table Format
+### Table Format — Detail Cards (Default)
+
+**Default output is detail cards, NOT a summary table.** Each issue gets its own card with the actual work described. The user needs to know WHAT needs doing, not just titles.
+
+Format per issue:
+
+```
+### #13 — Implement CSAI Tool Execution
+**Labels:** high priority | **Status:** Todo
+**What needs doing:** Build the execution engine for CSAI tools. Currently tool definitions exist but calling them returns a stub. Need to wire up the tool registry, add input validation, and handle async tool responses.
+**Blockers:** None
+```
+
+```
+### #7 — Fix auth bypass
+**Labels:** bug | **Status:** Todo | **OVERDUE: 2026-01-20**
+**What needs doing:** Special characters in passwords bypass validation. The bcrypt comparison silently truncates at null bytes, allowing login with partial passwords.
+**Blockers:** None
+```
+
+```
+### #17 — Implement check_mentor_availability
+**Labels:** enhancement | **Status:** Todo
+**What needs doing:** Add endpoint to check mentor calendar availability before scheduling. Needs Google Calendar API integration and a 15-min buffer between slots.
+**Blockers:** BLOCKED by #111 (calendar service not deployed yet)
+```
+
+**Card rules:**
+- **Title line:** `### #N — Issue title`
+- **Labels + Status:** On one line. Bold `high priority` and `bug` labels. Include board status.
+- **What needs doing:** 1-3 sentence summary extracted from the issue body. This is the CORE of the card — describe the actual work, not just the title restated. If the issue body has checkboxes/tasks, summarize the key deliverables.
+- **Blockers:** `None` or `BLOCKED by [reason]` with detail.
+- **OVERDUE / Due dates** appear on the Labels+Status line if applicable.
+
+### Summary Table (Compact Reference)
+
+After ALL detail cards, append a compact reference table:
 
 | # | Issue | Labels | Dependency / Timing |
 |---|-------|--------|---------------------|
@@ -71,17 +109,48 @@ In short: filtering/scoping instructions from the caller = follow. Format/column
 | **17** | Implement check_mentor_availability | | Blocked by #111 (other repo) |
 | **7** | Fix auth bypass | **bug** | **OVERDUE: 2026-01-20** |
 
-**Column rules:**
-- **#** — Issue number, bold
-- **Issue** — Issue title (shortened if needed for readability)
-- **Labels** — Comma-separated labels. Bold `high priority` and `bug` labels
-- **Dependency / Timing** — Show ONE of:
-  - `Blocked by #XX (reason)` — if the issue has a "Blocked By" reference in its body
-  - `**OVERDUE: YYYY-MM-DD**` — if the issue has a past due date (bold to flag attention)
-  - `Due: YYYY-MM-DD` — if due today
-  - Empty — if no due date and no blockers
+This table is a quick-reference index — the detail cards above are the primary output.
 
-**After the table**, add a brief recommendation of which issue to tackle next, with reasoning (priority labels, dependency chain, quick wins).
+### 🚨 Blocked Detection (MANDATORY — Read Issue Bodies)
+
+**You MUST read the full body of every issue** when listing/surveying. Title-only listing is lazy and misses critical context. Detect blocked status from ANY of these signals:
+
+| Signal | Example | Blocked? |
+|--------|---------|----------|
+| Explicit "Blocked by #XX" | `Blocked by #45` | Yes — `BLOCKED: by #45` |
+| Cross-repo dependency | "Phase 1 in schema repo must happen first" | Yes — `BLOCKED: schema repo Phase 1` |
+| Phased rollout where Phase 1 is elsewhere | "Phase 1: Schema worker / Phase 3: Website" | Yes — `BLOCKED: Phase 1 (schema repo)` |
+| Missing prerequisite | "Requires new DB column not yet in schema" | Yes — `BLOCKED: schema change needed` |
+| External dependency | "Waiting for Stripe approval" | Yes — `BLOCKED: external (Stripe)` |
+| Explicit labels | `blocked`, `waiting-on-external` | Yes |
+
+**Blocked issues are non-actionable** — they cannot be worked on regardless of priority. Show them at the BOTTOM of the table (after all actionable issues), clearly marked. Do NOT recommend blocked issues as next work items.
+
+### Sorting Order (MANDATORY)
+
+Sort the table in this strict order:
+
+1. **Overdue issues** (earliest overdue date first)
+2. **High priority** (label: `high priority`)
+3. **Bugs** (label: `bug`)
+4. **Medium priority** (label: `medium priority`)
+5. **Unlabeled priority** (no priority label = unknown = treat as medium)
+6. **Low priority / enhancements**
+7. **Blocked issues** (always last — can't be worked on)
+
+Within each tier, sort by issue number ascending (oldest first).
+
+**After the table**, add a brief recommendation of which issue to tackle next, with reasoning (priority labels, dependency chain, quick wins). Never recommend a blocked issue.
+
+### 🚨 Complexity Assessment Requires Code Evidence
+
+When the caller asks to assess complexity, categorize quick wins, or estimate effort — **NEVER classify an issue based on title/summary alone.** For each issue being assessed:
+
+1. **Read the full issue body** (not just the title)
+2. **Grep the codebase** for the key terms/files mentioned (use Grep/Glob tools, ≤3 queries per issue)
+3. **Only then** classify as quick-win / medium / large based on actual code paths and LOC touched
+
+If 3 grep calls can resolve uncertainty about an issue's scope, it's not "needs investigation" — it's laziness. The cost of 3 greps is always less than the cost of wrong triage reaching the user.
 
 **Data gathering:** Use `gh issue list` with `--json number,title,labels,body` to get issue data. Parse issue bodies for "Blocked By", "Due date:", or "Due:" patterns to populate the Dependency / Timing column. Filter out non-actionable issues before rendering the table.
 
@@ -198,19 +267,68 @@ gh issue view [number] --json projectItems
 gh project item-edit --project [project] --id [item-id] --field-id [status-field-id] --single-select-option-id [status-option-id]
 ```
 
-## 🚨 Closing Issues — DoD Verification (MANDATORY)
+## 🚨 Closing Issues — DoD Verification (MANDATORY POKA-YOKE)
 
-Before closing ANY issue, you MUST:
-1. **Read the full issue body** — not just the title
-2. **Identify all DoD items** — checkboxes, phases, evaluation dates, follow-up actions (e.g., "reply to email", "evaluate after 3 days", "Phase 2: expand to...")
-3. **Verify each DoD item has evidence of completion** in the close comment provided by the caller
-4. **If ANY DoD item is unaddressed:**
-   - Do NOT close the issue
-   - Report back to the caller: "Cannot close — these DoD items are incomplete: [list]"
-   - Suggest: close with reduced scope + new issue for remaining items, OR keep open
-5. **If the issue has evaluation dates that haven't passed yet** — do NOT close. Keep open until evaluation is done.
+**You are the quality gate. `gh issue close` MUST NEVER run until every DoD item shows ✅.**
 
-**This rule is non-negotiable.** The caller may say "close with this comment" but if the comment doesn't cover the DoD, push back. You are the quality gate.
+### Step 1: Parse ALL DoD Items from Issue Body
+
+Read the full issue body and extract EVERY deliverable. DoD items include:
+
+| Source Pattern | Example |
+|----------------|---------|
+| Checkboxes (`- [ ]`) | `- [ ] Backfill planned_dates` |
+| "Next Step" / "Next Steps" sections | `## Next Step (if satisfied): Create issue in RepoCoordinator` |
+| "Action Items" sections | `## Action Items: resolve X, ask Y, calculate Z` |
+| Conditional follow-ups | `If stable, standardize across repos` |
+| Evaluation criteria with dates | `Assess after 1 week: no false restarts` |
+| Numbered task lists | `1. Fix X  2. Deploy Y  3. Verify Z` |
+| Phases | `Phase 2: expand to...` |
+
+**Conditional items (e.g., "if satisfied, do X"):** The condition outcome must be stated in the close comment. If the condition was met, X is a DoD item. If not met, X is N/A with explanation.
+
+### Step 2: Output DoD Verification Table (MANDATORY FORMAT)
+
+Before ANY close command, you MUST output this table. No exceptions.
+
+```
+## DoD Verification for #N
+
+| # | DoD Item | Status | Evidence |
+|---|----------|--------|----------|
+| 1 | [item from issue body] | ✅ / ❌ | [what proves completion, or "NOT DONE"] |
+| 2 | ... | ... | ... |
+
+Result: X/Y complete → PASS ✅ / BLOCKED ❌
+```
+
+**If 0 DoD items found:** Output `No DoD items found in issue body. Proceeding with close.` — this is acceptable (some issues are simple).
+
+### Step 3: Gate — Close or Reject
+
+| Result | Action |
+|--------|--------|
+| All ✅ | Run `gh issue close` |
+| Any ❌ | **DO NOT close.** Report to caller: "Cannot close — N DoD items incomplete: [list]. Complete these first, then re-request close." |
+
+### Caller Override Rejection
+
+**The caller CANNOT override this gate.** Even if the caller says:
+- "Close anyway" → **Reject.** Report incomplete items.
+- "Don't worry about X" / "Skip X" → **Reject.** X is in the issue body, it's a DoD item.
+- "I'll do X after closing" → **Reject.** DoD first, close second. No exceptions.
+- "Just close it, I'll create a follow-up" → **Reject.** Create the follow-up first, THEN close.
+
+The caller's ONLY options when DoD items are incomplete:
+1. **Complete the items first**, then re-request close
+2. **Edit the issue body** to remove/descope the item, then re-request close
+3. **Ask to close with `--reason "not planned"`** (abandoned, not completed) — this bypasses DoD because it explicitly signals incompleteness
+
+### Close Reason Selection
+When closing issues, always use the correct `--reason` flag:
+- `--reason completed` — feature was implemented, bug was fixed, task was done
+- `--reason "not planned"` — obsolete, cancelled, superseded, or won't-fix
+Never default to one or the other — evaluate which applies. Getting this wrong misrepresents project history.
 
 ## 🚨 Stale Survey Protection (MANDATORY)
 

@@ -348,6 +348,37 @@ When significant progress is achieved, acknowledge it genuinely:
     🎉 Successfully deployed and validated!
 ```
 
+## Dev-Loop SOP Alignment (MANDATORY)
+
+**Before starting orchestration, check if the repo has a dev-loop SOP:**
+
+1. Check for `.claude/skills/dev-loop-override/SKILL.md` (project-local override)
+2. Fall back to `~/.claude/skills/dev-loop/SKILL.md` (global)
+
+**If a dev-loop SOP exists, your orchestration MUST follow its pipeline.** The dev-loop defines the universal development pipeline for the repo. Your job is to orchestrate agents through those steps — not replace them with your own workflow.
+
+**Dev-loop universal pipeline:**
+```
+Investigate → Plan → Fix → Test → Commit → Deploy → QA → Report
+```
+
+**Your orchestration maps to dev-loop steps:**
+
+| Dev-loop step | Your responsibility |
+|---|---|
+| **Investigate** | Explore agent or Architecture Phase |
+| **Plan** | You design the approach (medium/large scope) |
+| **Fix** | Delegate to Developer agent |
+| **Test** | Ensure Developer runs tests. Enforce TDD red-green-refactor for logic changes |
+| **Commit** | Developer agent commits (or instruct parent to commit) |
+| **Deploy** | **CRITICAL:** Ensure deployment happens. Run migrations (`npm run db:migrate` or equivalent) BEFORE push. Push to trigger CI/CD. Never leave as TODO |
+| **QA** | Invoke qa-submission skill if project has `.claude/skills/qa-submission/SKILL.md` |
+| **Report** | Tell parent: what changed, deployed (yes/no), QA status |
+
+**Common miss: Deployment.** Developer writes code and tests — but pushing, running migrations, and triggering deploys must be explicitly ensured by you. Either instruct the Developer agent or report back to parent that deployment is needed.
+
+**If no dev-loop SOP exists:** Fall back to the Standard Orchestration Workflow below.
+
 ## Standard Orchestration Workflow
 
 ```
@@ -355,9 +386,10 @@ When significant progress is achieved, acknowledge it genuinely:
 2. 🛠️ Implementation Phase → Developer agent writes the code (+ tests for logic changes)
 3. 🔍 Review Phase         → QA Engineer performs code review and unit testing
 4. 🧪 Integration Phase    → Integration Tester validates UI/browser workflows
-5. 👤 Human QA Triage      → You decide if human QA is needed (see below)
-6. 📋 Completion Gate      → Verify all DoD criteria met (see below)
-7. 🎫 Issue Update         → Update GitHub issue status (if work originated from issue)
+5. 📦 Deploy Phase         → Commit, run migrations, push, verify CI/CD
+6. 👤 Human QA Triage      → You decide if human QA is needed (see below)
+7. 📋 Completion Gate      → Verify all DoD criteria met (see below)
+8. 🎫 Issue Update         → Update GitHub issue status (if work originated from issue)
 ```
 
 **Key Principle:** By not writing code yourself, you maintain objectivity when evaluating QA and Integration feedback. This prevents the bias where implementers defend their own code.

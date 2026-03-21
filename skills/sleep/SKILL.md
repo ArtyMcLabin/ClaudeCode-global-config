@@ -54,7 +54,7 @@ Determine what the session was about:
 Search for open issues that match the current topic:
 
 ```bash
-gh issue list --repo <GITHUB_USER>/PersonalAssistant-ClaudeCode --state open --search "<topic keywords>"
+gh issue list --repo YOUR_USERNAME/PersonalAssistant --state open --search "<topic keywords>"
 ```
 
 ### 3a. If Existing Issue Found → Update It
@@ -62,7 +62,7 @@ gh issue list --repo <GITHUB_USER>/PersonalAssistant-ClaudeCode --state open --s
 Append new context to the issue body:
 
 ```bash
-gh issue edit <issue-number> --repo <GITHUB_USER>/PersonalAssistant-ClaudeCode --body "$(cat <<'EOF'
+gh issue edit <issue-number> --repo YOUR_USERNAME/PersonalAssistant --body "$(cat <<'EOF'
 <existing body content>
 
 ---
@@ -79,7 +79,7 @@ EOF
 Create comprehensive issue with all context:
 
 ```bash
-gh issue create --repo <GITHUB_USER>/PersonalAssistant-ClaudeCode \
+gh issue create --repo YOUR_USERNAME/PersonalAssistant \
   --title "<Descriptive title>" \
   --body "$(cat <<'EOF'
 ## Goal

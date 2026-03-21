@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
-"""PreToolUse hook: Block git push if tests haven't been run this session.
+"""PreToolUse hook: Block git push if tests haven't been run since last push.
 
 Fires before every Bash command. If the command contains 'git push',
 checks for a per-repo session marker created by postToolUse-mark-tests-run.py.
+The marker is cleared after each successful push by postToolUse-clear-test-marker-after-push.py,
+so tests must be re-run before every push (not just once per session).
 
 Uses the same doc/code distinction as stop-verify-pipeline.py:
 if only doc/config files were edited (no code edits), push is allowed.
 
-Exclusions:
-- Context-engineering repos (no test suites)
-- Dry-run pushes
-- Doc/config-only changes (no code files edited)
+Bypass flag for genuine emergencies (e.g., reverting a broken deploy):
+  #this-push-has-no-code-changes-or-the-changes-are-test-exempt
 
 Exit codes:
-  0 = allow (not a push, tests were run, excluded repo, or doc-only session)
-  2 = block (push without tests when code was edited)
+  0 = allow
+  2 = block
 """
 import json
 import sys
@@ -44,15 +44,21 @@ if not re.search(r'\bgit\s+push\b', command_lower):
 if "--dry-run" in command_lower:
     sys.exit(0)
 
+# Bypass flag — full-sentence assertion per poka-yoke pattern (knowledge-architecture Part 13)
+BYPASS_FLAG = "#this-push-has-no-code-changes-or-the-changes-are-test-exempt"
+if BYPASS_FLAG in command:
+    sys.exit(0)
+
 cwd = os.getcwd()
 cwd_normalized = cwd.replace("\\", "/").lower()
 
 # Exclude context-engineering repos (no tests to run)
 EXCLUDED_REPO_PATTERNS = [
-    "gh_coordinator",
+    "repo_coordinator",
     "personalassistant",
     "/.claude",
     "csv_to_gsheets",
+    "salaries_appscript",
 ]
 if any(pattern in cwd_normalized for pattern in EXCLUDED_REPO_PATTERNS):
     sys.exit(0)
@@ -75,10 +81,12 @@ if not os.path.exists(code_marker):
 
 repo_name = os.path.basename(cwd)
 content = (
-    f"BLOCKED: git push attempted but no tests were run this session "
+    f"BLOCKED: git push attempted but no tests were run since the last push "
     f"for {repo_name}.\n\n"
-    "Dev-loop SOP requires running the test suite BEFORE pushing code changes.\n"
+    "Dev-loop SOP requires running the test suite BEFORE each push.\n"
     "Run the project's test command first (e.g., npm test, pytest).\n\n"
+    "If this is a genuine emergency (revert, doc-only, no code changes):\n"
+    f"  Add bypass flag to your push command: {BYPASS_FLAG}\n\n"
     "If this repo has no tests, add it to EXCLUDED_REPO_PATTERNS in\n"
     "~/.claude/skills/dev-loop/scripts/preToolUse-block-push-without-tests.py"
 )

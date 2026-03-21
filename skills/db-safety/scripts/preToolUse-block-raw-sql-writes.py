@@ -2,16 +2,15 @@
 """
 PreToolUse hook: Block raw SQL write operations against production databases.
 
-Poka-yoke pattern: Block by default, allow bypass with explicit flag.
+Poka-yoke pattern: Block by default, allow bypass ONLY with explicit user permission.
 
-Matches on Bash tool calls. Blocks if the command contains BOTH:
-1. psql (or similar SQL CLI tools)
-2. A write operation keyword (UPDATE, INSERT, DELETE, ALTER, DROP, TRUNCATE)
+Matches on:
+1. Bash tool calls containing psql/mysql + write keywords
+2. MCP SQL tools (Neon, Supabase, or any mcp__*__run_sql*) with write keywords
 
-Bypass: If the command contains the flag --sql-write-confirmed, the hook
-allows it through. This forces Claude to consciously acknowledge that
-direct SQL is the right approach (e.g., when Admin API doesn't support
-the operation).
+Bypass: The flag --user-approved-raw-sql-write allows through at the SYSTEM level,
+but the SOP PROHIBITS using it unless the user explicitly granted permission
+in the current conversation. The flag is a safety net, not a convenience shortcut.
 
 Exit codes:
   0 = allow (no raw SQL write detected, or bypass flag present)
@@ -28,35 +27,73 @@ except (json.JSONDecodeError, EOFError):
     sys.exit(0)
 
 tool_name = data.get("tool_name", "")
+tool_input = data.get("tool_input", {})
+
+# --- MCP SQL tool detection ---
+# Catches: mcp__Neon__run_sql, mcp__Neon__run_sql_transaction,
+# mcp__supabase__run_sql, or any future mcp__*__run_sql* pattern
+MCP_SQL_PATTERN = re.compile(r"^mcp__\w+__run_sql", re.IGNORECASE)
+if MCP_SQL_PATTERN.match(tool_name):
+    # Extract SQL from any text field in tool_input
+    sql_text = json.dumps(tool_input)
+    WRITE_KEYWORDS_MCP = [
+        r"\bUPDATE\b", r"\bINSERT\b", r"\bDELETE\b",
+        r"\bALTER\b", r"\bDROP\b", r"\bTRUNCATE\b",
+        r"\bCREATE\s+TABLE\b", r"\bCREATE\s+INDEX\b",
+    ]
+    has_write = any(re.search(pat, sql_text, re.IGNORECASE) for pat in WRITE_KEYWORDS_MCP)
+    if not has_write:
+        sys.exit(0)
+    # Check bypass
+    BYPASS_FLAG = "--user-approved-raw-sql-write"
+    if BYPASS_FLAG in sql_text:
+        sys.exit(0)
+    # Block MCP SQL write
+    border = "=" * 70
+    content = (
+        "BLOCKED: MCP SQL write operation detected via " + tool_name + ".\n"
+        "\n"
+        "ALL database writes MUST go through Admin API endpoints.\n"
+        "MCP SQL tools are for READ-ONLY queries (SELECT, EXPLAIN, COUNT).\n"
+        "\n"
+        "REQUIRED: Use the Admin API or Website UI for write operations.\n"
+        "  - Hook creation: Website UI (AI-assisted prompt generation)\n"
+        "  - Hook updates: PATCH /api/admin/hooks-lookup\n"
+        "  - Chat ownership: PUT /api/admin/all-chats\n"
+        "  - Other writes: Check sysadmin skill for API endpoints\n"
+        "\n"
+        "EMERGENCY BYPASS (requires explicit user permission):\n"
+        "  Include " + BYPASS_FLAG + " in the SQL query text.\n"
+        "  You MUST have the user's explicit approval in THIS conversation."
+    )
+    boxed = "\n".join("| " + line for line in content.split("\n"))
+    msg = "\n+{0}\n| PRETOOLUSE HOOK OUTPUT\n+{0}\n{1}\n+{0}\n".format(border, boxed)
+    print(msg, file=sys.stderr)
+    sys.exit(2)
+
+# --- Bash SQL CLI detection (original logic) ---
 if tool_name != "Bash":
     sys.exit(0)
 
-tool_input = data.get("tool_input", {})
 command = tool_input.get("command", "")
 
 if not command:
     sys.exit(0)
 
 # Check if the command actually INVOKES a SQL CLI tool (not just mentions one in a string).
-# Extract the actual executable: first token, or first token after && / || / ; / | chains.
-# This prevents false positives from e.g. git commit messages that quote SQL examples.
 def get_executables(cmd):
     """Extract command names that are actually being executed (not quoted text)."""
     executables = set()
-    # Split on shell operators to get individual commands
-    # Rough split — good enough to catch "git commit ..." vs "psql ..."
     parts = re.split(r'\s*(?:&&|\|\||;|\|)\s*', cmd)
     for part in parts:
         part = part.strip()
         if not part:
             continue
-        # Get the first word (the executable)
         tokens = part.split()
         if tokens:
-            # Handle env prefixes like PGCLIENTENCODING=UTF8 psql ...
             for token in tokens:
                 if '=' in token and not token.startswith('-'):
-                    continue  # skip env var assignments
+                    continue
                 executables.add(token.lower())
                 break
     return executables
@@ -66,12 +103,9 @@ executables = get_executables(command)
 SQL_CLI_TOOLS = {"psql", "mysql", "sqlite3", "pgcli"}
 has_sql_cli = bool(executables & SQL_CLI_TOOLS)
 
-# Also catch python/node scripts that shell out to psql (e.g. subprocess.run(['psql',...]))
-# But only if psql appears as a command argument, not inside a quoted commit message
+# Also catch python/node scripts that shell out to psql
 if not has_sql_cli:
-    # Check for python -c "...psql..." pattern (common in this project)
     if any(exe in ("python", "python3", "node") for exe in executables):
-        # Only match if psql appears as a subprocess target, not in arbitrary strings
         if re.search(r"""['"]psql['"]""", command) or re.search(r"""\bsubprocess\.run\(\s*\[\s*['"]psql['"]""", command):
             has_sql_cli = True
 
@@ -95,26 +129,31 @@ has_write_op = any(re.search(pat, command, re.IGNORECASE) for pat in WRITE_KEYWO
 if not has_write_op:
     sys.exit(0)
 
-# Check for bypass flag
-BYPASS_FLAG = "--sql-write-confirmed"
+# Check for bypass flag (system-level safety net — SOP prohibits use without user permission)
+BYPASS_FLAG = "--user-approved-raw-sql-write"
 if BYPASS_FLAG in command:
-    # Flag present - allow through (psql will ignore the unknown flag in a comment)
     sys.exit(0)
 
 # Block: raw SQL write without bypass flag
 content = (
-    "BLOCKED: Direct SQL write operation detected (UPDATE/INSERT/DELETE/ALTER/DROP/TRUNCATE via psql).\n"
+    "BLOCKED: Direct SQL write operation detected.\n"
     "\n"
-    "PREFERRED APPROACH: Use the Admin API instead of raw SQL.\n"
-    "  - Check if an API endpoint exists for this operation (see the relevant sysadmin skill, Admin API section)\n"
-    "  - API calls have proper audit trails; direct SQL bypasses logging\n"
+    "🚨 ALL database writes MUST go through Admin API endpoints.\n"
     "\n"
-    "IF SQL IS GENUINELY REQUIRED (no API available for this operation):\n"
-    f"  Re-run the command with a comment containing the bypass flag: {BYPASS_FLAG}\n"
-    '  Example: psql "$DB_URL" -c "/* --sql-write-confirmed */ UPDATE org_hooks SET ..."\n'
+    "REQUIRED: Use the Admin API for write operations.\n"
+    "  - Hook updates: PATCH /api/admin/hooks-lookup\n"
+    "  - Chat ownership: PUT /api/admin/all-chats\n"
+    "  - Org settings: PUT /api/admin/org-settings\n"
+    "  - Other writes: Check sysadmin skill for API endpoints\n"
     "\n"
-    "This is a poka-yoke safety mechanism. The bypass flag confirms you've verified\n"
-    "that no API alternative exists for this specific write operation."
+    "IF NO API ENDPOINT EXISTS:\n"
+    "  → Create the API endpoint FIRST, then use it.\n"
+    "  → NEVER use raw SQL as a shortcut.\n"
+    "\n"
+    "EMERGENCY BYPASS (requires explicit user permission):\n"
+    f"  Add {BYPASS_FLAG} as a SQL comment flag.\n"
+    "  🚨 You MUST have the user's explicit approval in THIS conversation.\n"
+    "  🚨 Do NOT use this flag on your own initiative — ask user first."
 )
 
 border = "=" * 70

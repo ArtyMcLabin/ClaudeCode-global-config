@@ -35,12 +35,18 @@ Evaluate in order. First match wins.
    → .claude/skills/{name}/SKILL.md
    → This is the default for most content
 
-5. SESSION-LEARNED LESSON (mistake pattern, environment quirk, workaround):
-   → Auto memory: ~/.claude/projects/{project}/memory/MEMORY.md (or topic files in same dir)
-   → MEMORY.md is always loaded into system prompt — keep under 200 lines
-   → Use for: lessons that DON'T belong to any skill/agent but affect behavior across sessions
-   → Do NOT use for: behavioral fixes to existing skills/agents (rule 0), procedures (rule 4), or data (rule 1)
-   → Anti-pattern: duplicating a rule that already exists in a skill/hook/CLAUDE.md — memory is NOT for reinforcement of existing rules
+5. SESSION-LEARNED LESSON — effectively deprecated:
+   → Auto memory exists at: ~/.claude/projects/{project}/memory/MEMORY.md
+   → 🚨 MEMORY.md is loaded into EVERY conversation's system prompt — every line is a per-call context tax
+   → In a well-maintained system, there is NOTHING to put here. Every lesson should be codified into:
+     - Behavioral fix → update the skill/agent directly (rule 0)
+     - Registry data → reference files (rule 1)
+     - Procedure/workflow → skill (rule 4)
+     - Cross-cutting rule → CLAUDE.md one-liner (rule 6)
+     - Enforcement → hook (Part 13)
+     - Task tracking → GitHub issues
+   → If you think something belongs in memory, you haven't routed it correctly. Re-evaluate using rules 0-4 and 6.
+   → Keep MEMORY.md empty. Its existence is a Claude Code default — not an invitation to fill it.
 
 6. ONE-LINER CROSS-CUTTING RULE:
    → CLAUDE.md (only if truly 1-2 lines)
@@ -280,7 +286,7 @@ Asking "want me to fix this?" after reading a skill that clearly states the rule
 
 ## Part 13: Skill Reminder Hooks (🧪 Experimental)
 
-> **Tracking issue:** https://github.com/<GITHUB_USER>/PersonalAssistant-ClaudeCode/issues/23
+> **Tracking issue:** https://github.com/YOUR_USERNAME/PersonalAssistant/issues/23
 > **Status:** Evaluating until 2026-02-02. When implementing this pattern, **comment on the issue** with where you applied it (repo, skill name, hook matcher) so we can track all implementations and roll back if needed.
 
 ### Problem
@@ -354,7 +360,7 @@ sys.exit(2)  # exit 2 = feedback to Claude (MUST be 2, not 0)
 }
 ```
 
-3. **Comment on the tracking issue** (https://github.com/<GITHUB_USER>/PersonalAssistant-ClaudeCode/issues/23) with:
+3. **Comment on the tracking issue** (https://github.com/YOUR_USERNAME/PersonalAssistant/issues/23) with:
    - Skill name and path
    - Hook matcher used
    - File type / condition that triggers the reminder
@@ -424,17 +430,26 @@ A **poka-yoke** (mistake-proofing) hook blocks a dangerous action by default but
    - **Yes** → use the proper approach (hook achieved its goal)
    - **No** (direct action is genuinely required) → retry with bypass flag in the command
 
+**What makes a REAL poka-yoke (vs fake safety theater):**
+
+If your "safety check" can be bypassed by touching a marker file, setting an env var, or any silent action that does not force the operator to re-state what they verified — it is NOT a poka-yoke. It is a suggestion with extra steps. Marker files, env vars, and config flags are silent — the AI can create them reflexively without engaging with WHY the gate exists.
+
+A real poka-yoke leaves no way around it without getting the full context dumped in your face. The bypass flag embedded in the command IS the poka-yoke — it forces the AI to explicitly claim what it verified, in the command itself, every single time. There is no shortcut, no silent workaround, no "I forgot". The only way past is deliberate, conscious intent (or outright lying in the command).
+
+**Lesson learned (Feb 2026):** `touch ~/.claude/.publish-verified` bypassed the entire PII audit chain because a marker file is a silent action. Replaced with in-command flag `--i-have-run-a-audit-by-another-ai-than-me-and-it-has-confirmed-0-PII-leaks` — now the AI has to type what it is asserting.
+
 **Key design principles:**
 - **Block is the default** — unsafe action never runs without conscious acknowledgment
-- **Bypass flag is embedded in the command** — Claude must modify the command to include it, forcing deliberate intent
+- **Bypass flag is embedded in the command** — Claude must modify the command to include it, forcing deliberate intent. NOT a marker file, NOT an env var, NOT a config toggle. In the command itself
 - **Rejection message teaches** — explains WHY it's blocked and WHAT the preferred alternative is
 - **No user interaction needed** — Claude self-corrects without bothering the user
+- **Flag names must be descriptively long** — The flag IS the assertion. A short flag like `--confirmed` is too easy to add reflexively. A long flag like `--i-have-run-a-audit-by-another-ai-than-me-and-it-has-confirmed-0-PII-leaks` forces the AI to "say out loud" exactly what it is claiming. Name flags as full-sentence assertions of what was verified.
 
 **Implementation:**
 
 ```python
 # In the hook script:
-BYPASS_FLAG = "--confirmed-reason"
+BYPASS_FLAG = "#I-VERIFIED-[WHAT]-AND-CONFIRMED-[RESULT]"  # Make it a full assertion
 
 # Check for bypass flag in command
 if BYPASS_FLAG in command:
@@ -451,6 +466,19 @@ print(content, file=sys.stderr)
 sys.exit(2)
 ```
 
+**Bypass flag naming — the flag IS the acknowledgment:**
+
+The flag name must describe WHAT the user is acknowledging, not just grant permission. A good flag makes it impossible to use without understanding the consequences.
+
+| Quality | Flag | Why |
+|---------|------|-----|
+| Bad | `--user-approved-manual-prod-migration` | Vague — approves what exactly? Could be rubber-stamped without understanding |
+| Good | `--user-approved-manual-prod-migration-instead-of-the-normal-cicd-auto-migration` | Self-documenting — typing it forces acknowledgment that CI/CD is being bypassed |
+| Bad | `--bypass-sql-check` | Says nothing about what's at risk |
+| Good | `--i-have-confirmed-no-api-endpoint-exists-and-raw-sql-is-the-only-option` | The assertion IS the safety check |
+
+**Rule:** The flag should read as a complete sentence asserting the specific claim that makes the bypass safe. If it doesn't, it's too easy to use without thinking.
+
 **When to use poka-yoke (vs hard block vs reminder):**
 
 | Pattern | When | Claude can proceed? |
@@ -463,7 +491,11 @@ sys.exit(2)
 
 | Hook | Bypass Flag | Blocks | Preferred Alternative |
 |------|-------------|--------|----------------------|
-| `preToolUse-block-raw-sql-writes.py` | `--sql-write-confirmed` | psql UPDATE/INSERT/DELETE/ALTER/DROP/TRUNCATE | Admin API endpoints |
+| `preToolUse-block-raw-sql-writes.py` | N/A (hard block, no bypass) | psql UPDATE/INSERT/DELETE/ALTER/DROP/TRUNCATE | Admin API endpoints |
+| `preToolUse-block-publish-push.py` | `--i-have-run-a-audit-by-another-ai-than-me-and-it-has-confirmed-0-PII-leaks` | git push to public config repo | Run unbiased audit (fresh AI instance) first |
+| `preToolUse-block-gh-issue.py` (close) | `--i-have-re-read-the-issue-body-and-verified-every-deliverable-exists-in-the-codebase` | `gh issue close` | `github-issue-manager` subagent (DoD verification table) |
+| `preToolUse-block-gh-issue.py` (general) | `--i-am-bypassing-github-issue-manager-because-the-subagent-is-broken` | All `gh issue` CLI ops | `github-issue-manager` subagent |
+| `preToolUse-block-manual-prod-migrate.py` | `--user-approved-manual-prod-migration-instead-of-the-normal-cicd-auto-migration` | `migrate:prod`, `migrate-prod.js`, local drizzle-kit migrate against prod | CI/CD pipeline (push to master → GitHub Actions) |
 
 ### Testing Hooks (Subprocess Verification)
 
@@ -508,13 +540,13 @@ Do NOT add hooks for:
 
 | Skill | Matcher | Condition | Script |
 |-------|---------|-----------|--------|
-| knowledge-architecture (reminder) | `Edit\|Write\|MultiEdit` | `*.md` files OR files inside `.claude/skills/`/`.claude/agents/` dirs (PostToolUse) | `~/.claude/skills/knowledge-architecture/scripts/postToolUse-reminder.py` |
-| knowledge-architecture (blocker) | `Edit\|Write\|MultiEdit` | **BLOCKS** `CLAUDE.MD` and `SKILL.MD` (PreToolUse) | `~/.claude/skills/knowledge-architecture/scripts/preToolUse-block-knowledge-files.py` |
+| knowledge-architecture (blocker) | `Edit\|Write\|MultiEdit` | **BLOCKS** `CLAUDE.MD`, `SKILL.MD`, and any file inside `.claude/` dirs (PreToolUse). Replaced the old PostToolUse reminder ([#52](https://github.com/YOUR_USERNAME/PersonalAssistant/issues/52)) | `~/.claude/skills/knowledge-architecture/scripts/preToolUse-block-knowledge-files.py` |
 | message-drafting | `mcp__google-workspace__gmail_send\|..gmail_createDraft\|..gmail_sendDraft\|mcp__gmail__send_email\|..draft_email` | Any gmail send/draft call | `.claude/skills/message-drafting/scripts/preToolUse-reminder.py` |
 | email-verification | `Bash\|mcp__google-workspace__gmail_send\|..gmail_createDraft\|..gmail_sendDraft\|mcp__gmail__send_email\|..draft_email` | Bash with `mail.google.com`/`mailto:` + all gmail send/draft | `.claude/skills/message-drafting/scripts/preToolUse-email-verification.py` |
 | gmail-send-blocker | `mcp__google-workspace__gmail_send\|mcp__google-workspace__gmail_sendDraft` | **DENY LIST** — tools don't exist in current MCP but denied as insurance. Real protection: gmail-agent definition enforces `mcp__gmail__send_email` + `from` param | `deny` list in `~/.claude/settings.json` |
 | db-safety (prod bypass) | `Write` | **BLOCKS** writing .ts/.js with prod DB hostname + raw DB client | `~/.claude/skills/db-safety/scripts/preToolUse-block-prod-bypass.py` |
-| db-safety (raw SQL writes) | `Bash` | **POKA-YOKE** — blocks psql write ops, bypass: `--sql-write-confirmed` | `~/.claude/skills/db-safety/scripts/preToolUse-block-raw-sql-writes.py` |
+| db-safety (raw SQL writes) | `Bash` | **Poka-yoke** — blocks psql write ops, bypass requires explicit user permission | `~/.claude/skills/db-safety/scripts/preToolUse-block-raw-sql-writes.py` |
+| db-safety (prod migrations) | `Bash` | **Poka-yoke** — blocks local `migrate:prod`, CI/CD handles prod migrations | `~/.claude/skills/db-safety/scripts/preToolUse-block-manual-prod-migrate.py` |
 
 ## Part 16: Skill Inheritance (OOP Pattern)
 
@@ -551,7 +583,7 @@ In the child skill's output format section, add:
 **Current inheritance tree:**
 ```
 report-format (base)
-├── audit-common (overrides: C1/W3/I5 IDs; adds: registry logging, drift protocol)
+├── audit-common (overrides: C1/W3/I5 IDs; adds: ICE prioritization, registry logging, drift protocol)
 └── task-triage (overrides: adds confidence %, incident registry; adds: platform-specific sections)
 ```
 
@@ -568,7 +600,7 @@ report-format (base)
 | Multi-paragraph in CLAUDE.md | Extract to skill |
 | Searched only local for agent/skill | Check both local `.claude/` AND global `~/.claude/` |
 | Asked user "should I fix?" after skill showed clear violation | Just fix it and report what was done |
-| Created reminder hook without logging on tracking issue | Comment on https://github.com/<GITHUB_USER>/PersonalAssistant-ClaudeCode/issues/23 with skill name, matcher, and condition |
+| Created reminder hook without logging on tracking issue | Comment on https://github.com/YOUR_USERNAME/PersonalAssistant/issues/23 with skill name, matcher, and condition |
 | Added hook for skill that triggers reliably already | Only add hooks for skills Claude repeatedly forgets — don't over-hook |
 
 ## Part 14: Stop Hook Self-Documentation (🧪 Experimental)

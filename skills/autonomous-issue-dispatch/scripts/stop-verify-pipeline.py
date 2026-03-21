@@ -14,6 +14,7 @@ Exit 2 = feedback to Claude (stderr) reminding to follow dev-loop SOP
 """
 import json
 import os
+import re
 import sys
 import tempfile
 import hashlib
@@ -109,7 +110,7 @@ if temp_script_exempt:
 TEMP_PATH_PATTERNS = (
     "/temp/", "\\temp\\", "/tmp/", "\\tmp\\",
     "n:\\temp\\", "n:/temp/",  # User's scratchpad drive
-    os.path.join(os.environ.get("LOCALAPPDATA", ""), "temp").lower(),
+    "~/appdata/local/temp",
 )
 all_files_in_temp = edit_count > 0 and all(
     any(pattern in fp.replace("\\", "/").lower() for pattern in TEMP_PATH_PATTERNS)
@@ -162,7 +163,8 @@ qa_submitted = (
     "qa-submission" in transcript_lower
     or "qa submitted" in transcript_lower
     or "submitted slack qa" in transcript_lower
-    or "#cf-qa" in transcript_lower
+    or "#cf-bugs-qa" in transcript_lower
+    or "#cf-qa" in transcript_lower  # legacy channel name, keep for backward compat
     or "pending-qa" in transcript_lower
     or "submit for qa" in transcript_lower
     or "skip-qa" in transcript_lower  # Explicitly skipped with label = acknowledged
@@ -223,7 +225,8 @@ if not deployed:
     )
 
 # ── Check if qa-submission skill exists in the project ──
-# qa-submission is per-project. Only enforce QA submission if the skill file actually exists.
+# qa-submission is per-project (e.g., MyProjectA has it, company repos don't).
+# Only enforce QA submission if the skill file actually exists.
 qa_skill_exists = False
 if edited_file_paths:
     # Infer project root from first edited file by walking up to find .claude/
@@ -256,6 +259,133 @@ if migration_created and not migration_applied:
         "as a TODO — run it yourself before deployment."
     )
 
+# ── Dev-loop Continuous Scan Mode enforcement (changes F-J) ──
+# Only applies when session was a continuous scan (dev-loop / cowork / scan)
+is_continuous_scan = (
+    "continuous scan" in transcript_lower
+    or "dev loop" in transcript_lower
+    or "dev-loop" in transcript_lower
+    or "start dev loop" in transcript_lower
+    or "cowork" in transcript_lower
+    or ("iteration" in transcript_lower and "scan" in transcript_lower)
+    or "idle: " in transcript_lower  # iteration idle counter pattern
+)
+
+if is_continuous_scan:
+    # Detect if this is a ProjectA repo (has rejection-learning skill)
+    is_project_a = False
+    if edited_file_paths:
+        _cf_candidate = os.path.dirname(os.path.abspath(edited_file_paths[0]))
+        for _ in range(20):
+            if os.path.isdir(os.path.join(_cf_candidate, ".claude", "skills", "rejection-learning")):
+                is_project_a = True
+                break
+            _cf_parent = os.path.dirname(_cf_candidate)
+            if _cf_parent == _cf_candidate:
+                break
+            _cf_candidate = _cf_parent
+
+    # Also check via transcript mentions (session may reference CF without editing its files)
+    if not is_project_a:
+        is_project_a = (
+            "project_a" in transcript_lower
+            or "your-app" in transcript_lower
+            or "cf-bugs-qa" in transcript_lower
+        )
+
+    # (F) Size-skip language detection
+    size_skip_phrases = [
+        "too large for automated",
+        "too complex to implement",
+        "too large to",
+        "not dispatched",
+    ]
+    for phrase in size_skip_phrases:
+        if phrase in transcript_lower:
+            # Check if it's paired with a valid deferral reason
+            has_valid_deferral = (
+                "ambiguous spec" in transcript_lower
+                or "needs-info" in transcript_lower
+                or "unclear requirements" in transcript_lower
+                or "no acceptance criteria" in transcript_lower
+            )
+            if not has_valid_deferral:
+                issues.append(
+                    f'SIZE-BASED SKIP detected ("{phrase}"). Dev-loop SOP: SIZE = SKIP is '
+                    "NEVER valid. Big + clear spec = dispatch. Only genuinely unclear spec "
+                    "justifies deferral. Review the disposition table."
+                )
+                break  # One violation is enough
+
+    # (G) Scan integrity validation
+    # If session mentions "empty scan" or idle counter, verify scan tools were called
+    has_empty_scan_claim = (
+        "empty scan" in transcript_lower
+        or "idle: 2/3" in transcript_lower
+        or "idle: 3/3" in transcript_lower
+        or "also empty" in transcript_lower
+        or "issue set is static" in transcript_lower
+    )
+    if has_empty_scan_claim:
+        # Count actual scan tool invocations
+        scan_tool_calls = sum(1 for t in tool_names_used if t in (
+            "mcp__slack__conversations_history",
+            "mcp__slack__conversations_replies",
+        ))
+        gh_issue_calls = transcript_lower.count("gh issue list")
+        total_scan_evidence = scan_tool_calls + gh_issue_calls
+
+        if total_scan_evidence < 2:
+            issues.append(
+                "SCAN INTEGRITY violation: Session claimed empty scans but scan tools "
+                f"(conversations.history, gh issue list) were only called {total_scan_evidence} time(s). "
+                "Each scan iteration must ACTUALLY execute its phases. "
+                '"Empty" means phases ran and found nothing, not that phases were skipped.'
+            )
+
+    # (H) Phase 3.5 execution check (ProjectA only)
+    if is_project_a:
+        phase35_evidence = (
+            "unprocessed_rejections" in transcript_lower
+            or "phase 3.5" in transcript_lower
+            or "get_unprocessed_rejections" in transcript_lower
+            or "unprocessed rejections" in transcript_lower
+            or "rejection learning" in transcript_lower
+        )
+        if not phase35_evidence:
+            issues.append(
+                "PHASE 3.5 (Rejection Learning) was not executed. ProjectA dev-loop "
+                "requires calling get_unprocessed_rejections every iteration, even if 0 results. "
+                "Ref: .claude/skills/dev-loop-override/SKILL.md"
+            )
+
+    # (I) Thread scanning check (ProjectA only)
+    if is_project_a:
+        thread_scan_evidence = (
+            "conversations.replies" in transcript_lower
+            or "conversations_replies" in transcript_lower
+            or "thread scan:" in transcript_lower
+        )
+        if not thread_scan_evidence:
+            issues.append(
+                "THREAD SCANNING was not performed. ProjectA requires "
+                "conversations.replies on active threads every iteration. "
+                "conversations.history alone is BLIND to thread replies. "
+                "Ref: .claude/skills/dev-loop-override/SKILL.md"
+            )
+
+    # (J) Issue count sanity check (warning nudge, not hard block)
+    triage_match = re.search(r'(\d+)\s+(?:issues?|bugs?)\s+(?:found|triaged|actionable)', transcript_lower)
+    if triage_match:
+        issue_count = int(triage_match.group(1))
+        if issue_count < 3:
+            issues.append(
+                f"LOW ISSUE COUNT WARNING: Only {issue_count} issue(s) found during triage. "
+                "If this repo typically has 50+ open issues, re-run with "
+                "`gh issue list --state open --limit 50` (no pre-filters). "
+                "This is a nudge, not a hard block."
+            )
+
 if issues:
     # Write fire-once marker BEFORE outputting, so if this triggers a loop
     # the next invocation will exit silently at the top
@@ -274,8 +404,7 @@ if issues:
         "\n[STOP HOOK] Safety reminder, not blocker."
         "\n→ If applicable: complete the missing steps."
         "\n→ If NOT applicable (temp scripts, non-project files, context-eng "
-        "repos, user waived): say NOTHING about this hook. Do NOT explain why "
-        "it's not applicable — user already knows."
+        "repos, user waived): just say \"✅ N/A\" and nothing else about this hook."
         "\n→ IMPORTANT: Do NOT sign off ('All Done') if you have a pending "
         "question or unresolved decision waiting for user input. Answer/ask "
         "first, sign off only when conversation state is truly resolved."

@@ -1,5 +1,8 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "env": {
+    "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"
+  },
   "permissions": {
     "allow": [
       "Bash",
@@ -24,7 +27,55 @@
       "Skill(sop-copypasta)",
       "Skill(knowledge-architecture)",
       "Skill(skill-creation)",
-      "Skill(trello-fetch)"
+      "Skill(trello-fetch)",
+      "mcp__Neon__run_sql",
+      "mcp__Neon__list_projects",
+      "mcp__Neon__run_sql_transaction",
+      "mcp__Neon__get_database_tables",
+      "mcp__Neon__create_branch",
+      "mcp__Neon__get_connection_string",
+      "mcp__Neon__describe_project",
+      "mcp__Neon__describe_table_schema",
+      "mcp__Neon__compare_database_schema",
+      "mcp__Neon__list_branch_computes",
+      "Skill(qa-submission)",
+      "Skill(slack)",
+      "Skill(bug-intake)",
+      "mcp__google-sheets__search_spreadsheets",
+      "mcp__google-sheets__list_sheets",
+      "mcp__google-sheets__get_sheet_data",
+      "mcp__google-sheets__find_in_spreadsheet",
+      "mcp__google-workspace__sheets_getText",
+      "mcp__google-workspace__sheets_getRange",
+      "mcp__google-workspace__gmail_search",
+      "mcp__google-workspace__gmail_get",
+      "mcp__gmail__send_email",
+      "mcp__playwriter__execute",
+      "mcp__playwriter__reset",
+      "mcp__google-workspace__sheets_getMetadata",
+      "mcp__gmail__search_emails",
+      "mcp__gmail__read_email",
+      "mcp__gmail__draft_email",
+      "mcp__gmail__delete_email",
+      "mcp__google-workspace__gmail_createDraft",
+      "mcp__your-app__list_prompts",
+      "mcp__your-app__get_prompt",
+      "mcp__your-app__render_prompt",
+      "mcp__your-app__execute_prompt",
+      "mcp__your-app__generate_social_post",
+      "mcp__your-app__update_prompt",
+      "mcp__claude_ai_Vercel__list_deployments",
+      "mcp__context7__resolve-library-id",
+      "mcp__context7__query-docs",
+      "mcp__google-workspace__sheets_find",
+      "mcp__claude_ai_Vercel__get_runtime_logs",
+      "mcp__google-sheets__get_multiple_spreadsheet_summary",
+      "mcp__google-sheets__update_cells",
+      "mcp__claude_ai_Vercel__get_deployment_build_logs",
+      "mcp__claude_ai_Vercel__get_deployment",
+      "mcp__claude_ai_Vercel__get_project",
+      "mcp__claude_ai_Vercel__list_teams",
+      "mcp__google-sheets__get_sheet_formulas"
     ],
     "deny": [
       "Bash(taskkill:*/F:*/IM:*node.exe:*)",
@@ -39,9 +90,8 @@
       "mcp__google-workspace__drive_createFolder",
       "mcp__google-workspace__drive_downloadFile"
     ],
-    "defaultMode": "default"
+    "defaultMode": "dontAsk"
   },
-  "model": "opus",
   "hooks": {
     "PreToolUse": [
       {
@@ -55,11 +105,21 @@
         ]
       },
       {
-        "matcher": "Bash",
+        "matcher": "Bash|mcp__Neon__run_sql|mcp__Neon__run_sql_transaction",
         "hooks": [
           {
             "type": "command",
             "command": "python -c \"import os;exec(open(os.path.expanduser('~/.claude/skills/db-safety/scripts/preToolUse-block-raw-sql-writes.py'),encoding='utf-8').read())\"",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -c \"import os;exec(open(os.path.expanduser('~/.claude/skills/db-safety/scripts/preToolUse-block-manual-prod-migrate.py'),encoding='utf-8').read())\"",
             "timeout": 5
           }
         ]
@@ -70,6 +130,16 @@
           {
             "type": "command",
             "command": "python -c \"import os;exec(open(os.path.expanduser('~/.claude/skills/db-safety/scripts/preToolUse-block-prod-bypass.py'),encoding='utf-8').read())\"",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -c \"import os;exec(open(os.path.expanduser('~/.claude/skills/db-safety/scripts/preToolUse-block-manual-migration.py'),encoding='utf-8').read())\"",
             "timeout": 5
           }
         ]
@@ -105,11 +175,41 @@
         ]
       },
       {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -c \"import os;exec(open(os.path.expanduser('~/.claude/skills/apps-script/scripts/preToolUse-hardcoded-cells.py'),encoding='utf-8').read())\"",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__your-app__execute_prompt",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -c \"import os;exec(open(os.path.expanduser('~/.claude/skills/yourbrand-copywriting/scripts/preToolUse-block-execute-prompt-for-social.py'),encoding='utf-8').read())\"",
+            "timeout": 5
+          }
+        ]
+      },
+      {
         "matcher": "Bash",
         "hooks": [
           {
             "type": "command",
             "command": "python -c \"import os;exec(open(os.path.expanduser('~/.claude/skills/dev-loop/scripts/preToolUse-block-push-without-tests.py'),encoding='utf-8').read())\"",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -c \"import os;exec(open(os.path.expanduser('~/.claude/skills/pipeline-modularity/scripts/preToolUse-block-new-widget-without-evaluation.py'),encoding='utf-8').read())\"",
             "timeout": 5
           }
         ]
@@ -133,6 +233,16 @@
             "timeout": 5
           }
         ]
+      },
+      {
+        "matcher": "mcp__gtasks__update",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -c \"import os;exec(open(os.path.expanduser('~/.claude/scripts/preToolUse-block-gtasks-complete.py'),encoding='utf-8').read())\"",
+            "timeout": 5
+          }
+        ]
       }
     ],
     "PostToolUse": [
@@ -143,15 +253,10 @@
             "type": "command",
             "command": "python -c \"import os;exec(open(os.path.expanduser('~/.claude/skills/dev-loop/scripts/postToolUse-mark-tests-run.py'),encoding='utf-8').read())\"",
             "timeout": 5
-          }
-        ]
-      },
-      {
-        "matcher": "Edit|Write|MultiEdit",
-        "hooks": [
+          },
           {
             "type": "command",
-            "command": "python -c \"import os;exec(open(os.path.expanduser('~/.claude/skills/knowledge-architecture/scripts/postToolUse-reminder.py'),encoding='utf-8').read())\"",
+            "command": "python -c \"import os;exec(open(os.path.expanduser('~/.claude/skills/dev-loop/scripts/postToolUse-clear-test-marker-after-push.py'),encoding='utf-8').read())\"",
             "timeout": 5
           }
         ]
@@ -175,6 +280,31 @@
             "type": "command",
             "command": "python -c \"import os;exec(open(os.path.expanduser('~/.claude/skills/autonomous-issue-dispatch/scripts/stop-verify-pipeline.py'),encoding='utf-8').read())\"",
             "timeout": 15
+          },
+          {
+            "type": "command",
+            "command": "python -c \"import os;exec(open(os.path.expanduser('~/.claude/skills/autonomous-issue-dispatch/scripts/stop-block-permission-asking.py'),encoding='utf-8').read())\"",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "python -c \"import os;exec(open(os.path.join('~/repos/PersonalAssistant','.claude/skills/task-triage/scripts/stop-verify-triage-output.py'),encoding='utf-8').read())\"",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "python -c \"import os;exec(open(os.path.expanduser('~/.claude/skills/knowledge-architecture/scripts/stop-enforce-error-sop-update.py'),encoding='utf-8').read())\"",
+            "timeout": 15
+          },
+          {
+            "type": "command",
+            "command": "python -c \"import os;exec(open(os.path.expanduser('~/.claude/skills/knowledge-architecture/scripts/stop-remind-real-pokayoke.py'),encoding='utf-8').read())\"",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "python -c \"import os;exec(open(os.path.expanduser('~/.claude/skills/e2e-testing/scripts/stop-require-e2e-for-ui.py'),encoding='utf-8').read())\"",
+            "timeout": 15
           }
         ]
       }
@@ -182,9 +312,11 @@
   },
   "statusLine": {
     "type": "command",
-    "command": "input=$(cat); model=$(echo \"$input\" | jq -r '.model.display_name'); cwd=$(echo \"$input\" | jq -r '.workspace.current_dir'); style=$(echo \"$input\" | jq -r '.output_style.name'); printf \"\\033[2m%s\\033[0m \\033[36m%s\\033[0m \\033[33m%s\\033[0m\" \"$model\" \"$(basename \"$cwd\")\" \"[$style]\""
+    "command": "bash ~/.claude/scripts/statusline.sh"
   },
   "alwaysThinkingEnabled": true,
-  "autoUpdatesChannel": "latest",
-  "mcpServers": {}
+  "effortLevel": "high",
+  "autoUpdatesChannel": "stable",
+  "mcpServers": {},
+  "voiceEnabled": true
 }

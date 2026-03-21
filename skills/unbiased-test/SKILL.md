@@ -76,8 +76,8 @@ Bad prompt:
 
 Good prompt:
 > "Two data sources claim to contain the same podcast guest registry. Find every discrepancy:
-> - Source A: <GDRIVE_PATH>/podcast-guests.xlsx
-> - Source B: Google Sheet ID <SHEET_ID>
+> - Source A: G:\My Drive\Business\YourBrand\Common\podcast-guests.xlsx
+> - Source B: Google Sheet ID EXAMPLE_SPREADSHEET_ID
 >
 > Check cell by cell. Report row numbers and column names for any mismatch. Include: missing data, different values, encoding issues, formatting that changes meaning."
 

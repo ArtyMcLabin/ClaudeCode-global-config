@@ -1,6 +1,6 @@
 ---
 name: bug-intake
-description: Generalized Slack bug intake. Scans bug-report channels, auto-fixes small bugs, defers big work. Uses emoji reactions to track state. Each repo provides workspace config via local bug-intake skill. Supports shared channels where multiple repos receive bugs from one Slack channel via semantic routing.
+description: Generalized Slack bug intake. Scans bug-report channels, auto-fixes small bugs, dispatches big work with clear specs, defers only genuinely ambiguous items to owner. Uses emoji reactions to track state. Each repo provides workspace config via local bug-intake skill. Supports shared channels where multiple repos receive bugs from one Slack channel via semantic routing.
 user-invocable: false
 ---
 
@@ -13,7 +13,8 @@ user-invocable: false
 
 Scan Slack channels for bug reports across **any workspace** and:
 1. **Small bugs** -> Fix immediately, communicate result
-2. **Big work** -> Create GitHub issue, defer to owner
+2. **Big work with clear spec** -> Create GitHub issue, dispatch via CTO agent
+3. **Genuinely ambiguous** -> Create GitHub issue, defer to owner for clarification
 
 This is the **generalized flow**. Each repo provides a local `.claude/skills/bug-intake-override/SKILL.md` with workspace config. Local skills extend this flow with `## Override:` sections — they never replace it.
 
@@ -34,7 +35,7 @@ When invoked with a `thread_ts` parameter, process ONLY that specific thread ins
 | Scope | All unprocessed messages in channel | One specific thread only |
 | Emoji check | Scan skips messages with emoji | Daemon already added `👀` + `⚡` before dispatch |
 | Step 2 | `conversations.history` | `conversations.replies?channel=CH&ts=THREAD_TS` |
-| Step 9 | Check all `👀` and `✅` threads | Skip — only the triggered thread |
+| Step 9 | "Whose Turn?" scan on all unclosed threads | Skip — only the triggered thread |
 
 **Flow:** Receive thread_ts + channel → fetch thread via `conversations.replies` → read all messages for context → triage (Step 4) → route (Step 5) → fix/deploy or defer (Step 6/8) → communicate (Step 7).
 
@@ -58,17 +59,18 @@ The `⚡` emoji indicates real-time daemon trigger (vs `👀` alone from cron). 
 
 ## Workspace Config Schema
 
-Each repo's local bug-intake-override SKILL.md must provide these values in a markdown table:
+Each repo's local bug-intake SKILL.md must provide these values in a markdown table:
 
 | Key | Required | Description |
 |-----|----------|-------------|
 | Workspace | Yes | Human-readable workspace name |
-| Slack domain | Yes | For permalink construction (e.g., `<WORKSPACE>` for `<WORKSPACE>.slack.com`) |
+| Slack domain | Yes | For permalink construction (e.g., `yourcompanyhq` for `yourcompanyhq.slack.com`) |
 | Bug reports channel | Yes | Channel name and ID |
-| QA channel | No | Separate QA channel (<PROJECT_C> only). Omit for in-thread QA. |
+| QA channel | No | Separate QA channel (ProjectA only). Omit for in-thread QA. |
 | QA mode | Yes | `in_thread` (default) or `separate_channel` (override) |
 | GitHub repo | Yes | `owner/repo` format |
 | Deploy mode | Yes | `auto-prod`, `auto-stage`, or `approval-required` (see Deployment Policy) |
+| Owner Slack ID | No | Slack user ID of the workspace owner/CEO. When present, submissions from this user are **auto-approved** — never defer back to owner on their own requests (Step 4 + Step 8). |
 
 **Token resolution:** The `~/.claude/skills/slack/SKILL.md` skill defines which token to use per workspace. This skill does NOT specify tokens — the Slack skill handles that.
 
@@ -93,32 +95,42 @@ For shared channels with semantic routing, use the Shared Channel Registry below
 
 When one Slack channel serves multiple repos (e.g., a company-wide `#bugs` channel), routing is defined here at the global level. Claude reads each bug report and **semantically understands** which repo(s) it belongs to -- no keyword matching.
 
-### <COMPANY_A> HQ -- #bugs (`<CHANNEL_ID>`)
+### CompanyHQ -- #bugs (`CHANNEL_ID_BUGS`)
 
-**Workspace:** <COMPANY_A> HQ | **Slack domain:** `<WORKSPACE>`
-
-| Repo | Local Path | GitHub | Handles | Deploy Mode |
-|------|-----------|--------|---------|-------------|
-| <REPO_NAME> | `<LOCAL_PATH>\<REPO_NAME>` | `<GITHUB_USER>/CS_AI` | AI chatbot responses, auto-replies, n8n workflows, customer service bot behavior, AI knowledge base accuracy, Respond.io integration | `auto-prod` |
-| <REPO_NAME> | `<LOCAL_PATH>\<REPO_NAME>` | `<GITHUB_USER>/<REPO_NAME>` | WordPress dashboard (logged-in users only), user registration/login, payment processing backend, CRM, Respondio/WhatsApp integrations, automations, Trello powerups, mentor management, trial lesson scheduling, admin tools | `approval-required` |
-| <REPO_NAME> | `<LOCAL_PATH>\<REPO_NAME>` | `<GITHUB_USER>/<REPO_NAME>` | ALL public-facing pages (logged-out users), Next.js site, Payload CMS, landing pages, pricing pages, website UI/UX, SEO, course/learning path content, instructor profiles, portfolio, blog, testimonials, FAQ, multi-language (EN/HE), media optimization | `approval-required` |
-| <REPO_NAME> | `<LOCAL_PATH>\<REPO_NAME>` | `<COMPANY_A>-Studio/sops-docusaurus` | Internal documentation site, SOPs, procedures, onboarding docs, Docusaurus static site, knowledge base content | `approval-required` |
-| <REPO_NAME> | `<LOCAL_PATH>\<REPO_NAME>` | `<COMPANY_A>-Studio/<REPO_NAME>` | Internal Chrome extension for GR staff workflows, productivity tools, browser-based work utilities | `approval-required` |
-
-### <PROJECT_B> -- #bugs-general (`<CHANNEL_ID>`)
-
-**Workspace:** <PROJECT_B> | **Slack domain:** `<WORKSPACE_B>`
+**Workspace:** CompanyHQ | **Slack domain:** `yourcompanyhq`
 
 | Repo | Local Path | GitHub | Handles | Deploy Mode |
 |------|-----------|--------|---------|-------------|
-| <REPO_NAME> | `<LOCAL_PATH>\<REPO_NAME>` | `<GITHUB_USER>/<REPO_NAME>` | WhatsApp AI assistant, message handling, AI response quality, conversation history, authorized user auth, group chat interactions, media processing, bot commands (/summarize), OpenRouter API, Supabase user authorization | `approval-required` |
-| <PROJECT_B>_Website | `<LOCAL_PATH>\<PROJECT_B>_Website` | `<GITHUB_USER>/<PROJECT_B>_Website` | SaaS dashboard, user authentication, organization/team management, group chat associations, user invitations, billing, settings, password reset, email verification, role-based permissions, data source imports | `approval-required` |
+| CompanyProject_AI | `~/repos/CompanyProject_AI` | `YOUR_USERNAME/CompanyProject_AI` | AI chatbot responses, auto-replies, n8n workflows, customer service bot behavior, AI knowledge base accuracy, CRM_TOOL integration | `auto-prod` |
+| CompanyProject_WPSite | `~/repos/CompanyProject_WPSite` | `YOUR_USERNAME/yourcompany-site` | WordPress dashboard (logged-in users only), user registration/login, payment processing backend, CRM, CRM_TOOL/WhatsApp integrations, automations, Trello powerups, mentor management, trial lesson scheduling, admin tools | `approval-required` |
+| CompanyProject_NextJS | `~/repos-secondary/CompanyProject_NextJS` | `YOUR_USERNAME/CompanyProject_NextJS` | ALL public-facing pages (logged-out users), Next.js site, Payload CMS, landing pages, pricing pages, website UI/UX, SEO, course/learning path content, instructor profiles, portfolio, blog, testimonials, FAQ, multi-language (EN/HE), media optimization | `approval-required` |
+| CompanyProject_Docs | `~/repos-secondary/CompanyProject_Docs` | `YOUR_ORG/sops-docusaurus` | Internal documentation site, SOPs, procedures, onboarding docs, Docusaurus static site, knowledge base content | `approval-required` |
+| CompanyProject_ChromeExt | `~/repos/CompanyProject_ChromeExt` | `YOUR_ORG/CompanyProject_ChromeExt` | Internal Chrome extension for company staff workflows, productivity tools, browser-based work utilities | `approval-required` |
 
-**Note:** `<REPO_NAME>-schema` is a shared dependency — never create issues there directly. Issues belong in <REPO_NAME> or <PROJECT_B>_Website; schema changes happen as part of fixing those issues.
+### CompanyHQ -- #company-admin (TBD — channel to be created by ADMIN_PERSON)
 
-### <PROJECT_B> -- #hook-problem-reports (`<CHANNEL_ID>`)
+**Workspace:** CompanyHQ | **Slack domain:** `yourcompanyhq`
 
-**Workspace:** <PROJECT_B> | **Slack domain:** `<WORKSPACE_B>`
+| Repo | Local Path | GitHub | Handles | Deploy Mode |
+|------|-----------|--------|---------|-------------|
+| company-admin | N/A (no local clone) | `YOUR_ORG/company-admin` | Internal admin/ops tasks, process improvements, operational issues, team workflow requests — NOT bugs (general issue creation) | `approval-required` |
+
+**Note:** This channel handles general issue creation (tasks, requests, improvements), not just bugs. Issue titles should NOT use "Bug:" prefix — use the message subject directly.
+
+### ProjectB -- #bugs-general (`CHANNEL_ID_BUGS_2`)
+
+**Workspace:** ProjectB | **Slack domain:** `projectb-hq`
+
+| Repo | Local Path | GitHub | Handles | Deploy Mode |
+|------|-----------|--------|---------|-------------|
+| ProjectB_Bot | `~/repos-secondary/ProjectB_Bot` | `YOUR_USERNAME/ProjectB_Bot` | WhatsApp AI assistant, message handling, AI response quality, conversation history, authorized user auth, group chat interactions, media processing, bot commands (/summarize), OpenRouter API, Supabase user authorization | `approval-required` |
+| ProjectB_Website | `~/repos-secondary/ProjectB_Website` | `YOUR_USERNAME/ProjectB_Website` | SaaS dashboard, user authentication, organization/team management, group chat associations, user invitations, billing, settings, password reset, email verification, role-based permissions, data source imports | `approval-required` |
+
+**Note:** `projectb-schema` is a shared dependency — never create issues there directly. Issues belong in ProjectB_Bot or ProjectB_Website; schema changes happen as part of fixing those issues.
+
+### ProjectB -- #hook-problem-reports (`CHANNEL_ID_HOOKS`)
+
+**Workspace:** ProjectB | **Slack domain:** `projectb-hq`
 
 Same repo routing as #bugs-general above. This channel captures webhook/integration failures specific to the bot's hook system.
 
@@ -127,17 +139,17 @@ Same repo routing as #bugs-general above. This channel captures webhook/integrat
 1. **Read the full bug report** -- understand what system/feature is affected, not just surface keywords
 2. **Match against "Handles" descriptions** -- which repo's domain covers the reported issue?
 3. **Single-repo bugs (most common):** Create issue in the matched repo only
-4. **Cross-repo bugs:** When a bug spans multiple systems (e.g., "chatbot sends wrong payment link" = CS_AI response + site payment page), create issues in ALL affected repos with cross-references:
+4. **Cross-repo bugs:** When a bug spans multiple systems (e.g., "chatbot sends wrong payment link" = CompanyProject_AI response + site payment page), create issues in ALL affected repos with cross-references:
    ```
    ## Cross-Reference
-   Related issues: <GITHUB_USER>/CS_AI#N, <GITHUB_USER>/<REPO_NAME>#N
+   Related issues: YOUR_USERNAME/CompanyProject_AI#N, YOUR_USERNAME/yourcompany-site#N
    ```
 5. **Ambiguous bugs:** If genuinely unclear which repo handles it, create the issue in the most likely repo and add a `needs-triage` label. Mention the ambiguity in the issue body.
 6. **Unknown repos:** If the bug doesn't match any repo in the registry, report it to the operator: "Bug about [X] doesn't match any registered repo. Skip or create in [suggested repo]?"
 
-### Dispatch Behavior (GH_Coordinator)
+### Dispatch Behavior (RepoCoordinator)
 
-GH_Coordinator is the for-loop wrapper — it runs the same bug-intake flow across multiple repos. The effect must be identical to running bug-intake from inside each repo individually.
+RepoCoordinator is the for-loop wrapper — it runs the same bug-intake flow across multiple repos. The effect must be identical to running bug-intake from inside each repo individually.
 
 **Step A: Scan Shared Channel Registry** (multi-repo channels above)
 1. Scan each registered channel for unprocessed messages (same as Step 2)
@@ -145,15 +157,50 @@ GH_Coordinator is the for-loop wrapper — it runs the same bug-intake flow acro
 3. Mark as processing (`:eyes:`) immediately
 4. Create GitHub issue in the matched repo(s) per Step 5
 
-**Step B: Discover repo-local overrides**
-1. For each repo in the registry, check if `{local_path}/.claude/skills/bug-intake-override/SKILL.md` exists
-2. If it does, read its Workspace Config table — it may define additional channels not in the Shared Channel Registry
-3. Scan those channels using the local override's rules (QA mode, emoji nuances, communication overrides, etc.)
-4. Apply all `## Override:` sections from the local skill on top of the global flow
+**Step B: Check repo-local overrides (direct path check, NOT filesystem scan)**
 
-**Result:** Repos without local overrides get the global flow only. Repos with overrides (e.g., separate QA channels, custom communication steps) get the full augmented flow — discovered automatically, never hardcoded.
+🚨 **Do NOT use `find`, `Glob`, or `Explore` to discover override files.** The repos are already listed in the Shared Channel Registry above with explicit `Local Path` values. Check each known path directly:
 
-**CS_AI special rule:** External dispatch only — handle the Slack-routed issue, do NOT auto-trigger sheet scanning
+```bash
+# Check known repos from registry — O(n) direct checks, no recursive scan
+for repo_path in "~/repos/CompanyProject_AI" "~/repos/CompanyProject_WPSite" "~/repos-secondary/CompanyProject_NextJS" "~/repos-secondary/ProjectB_Bot" "~/repos-secondary/ProjectB_Website" "~/repos/MyProjectA"; do
+  test -f "$repo_path/.claude/skills/bug-intake-override/SKILL.md" && echo "$repo_path"
+done
+```
+
+1. For each repo that HAS an override, read its Workspace Config table — it may define additional channels not in the Shared Channel Registry
+2. Scan those channels using the local override's rules (QA mode, emoji nuances, communication overrides, etc.)
+3. Apply all `## Override:` sections from the local skill on top of the global flow
+
+**Result:** Repos without local overrides get the global flow only. Repos with overrides (e.g., separate QA channels, custom communication steps) get the full augmented flow.
+
+**CompanyProject_AI special rule:** External dispatch only — handle the Slack-routed issue, do NOT auto-trigger sheet scanning
+
+---
+
+## Windows Poka-Yoke (Mandatory for all Slack API calls)
+
+🚨 **ALL Python commands that process Slack data MUST include these safeguards:**
+
+1. **Encoding:** Set `PYTHONIOENCODING=utf-8` before any Python command. Slack messages contain emoji/Hebrew that crash Python's default cp1252 on Windows.
+2. **Token export:** After `source ~/.claude/.env`, ALWAYS run `export SLACK_COMPANY_TOKEN SLACK_PROJECTB_TOKEN SLACK_BRAND_TOKEN` before Python subprocesses. `source` sets shell vars but Python's `os.environ` only sees `export`ed vars.
+3. **Temp paths:** Use `$TEMP` (not `/tmp/`) for temp files on Windows, or Python's `tempfile.gettempdir()`.
+4. **Heredocs for inline Python:** Use `python3 << 'EOF'` (single-quoted heredoc) to avoid bash variable/escaping conflicts. NEVER use `\!=` or `declare -A` in embedded Python.
+5. **Separate Slack from GitHub:** NEVER combine Slack curl + `gh` CLI in the same Bash command. The `gh issue` hook blocks the entire command, including valid Slack calls.
+
+### Automation Consideration
+
+When a Slack scanning pattern is used **3+ times across sessions** with identical logic (same API call, same parsing, same output format), consider extracting it to a reusable script in the calling repo's `scripts/` directory. Ad-hoc inline Python is fine for one-off or evolving patterns — but stable, repeated operations should be scripted to eliminate encoding/token/escaping bugs.
+
+**Current candidates for extraction** (stable patterns seen in 5+ sessions):
+- Channel history scan + unprocessed message filtering
+- Thread follow-up "whose turn" classification
+- Emoji reaction add/remove
+
+**NOT candidates** (context-dependent, evolving):
+- Triage classification (needs LLM judgment)
+- Semantic repo routing (needs LLM judgment)
+- Thread reply composition (varies per bug)
 
 ---
 
@@ -198,11 +245,21 @@ curl -s -X POST "https://slack.com/api/reactions.add" \
 - Likely a single file fix
 - No architectural changes
 
-**Big work (ask approval):**
-- Feature request disguised as bug
-- Requires architectural changes
-- Multiple systems affected
-- Unclear scope
+**Big work with clear spec (dispatch — NO owner approval needed):**
+- Feature request with defined WHAT (expected behavior is described)
+- Large scope but the reporter specified what they want
+- Multiple files/systems but requirements are unambiguous
+- 🚨 "Big" ≠ "blocked". Size alone is NEVER a reason to defer. If the spec says what to build, dispatch it.
+
+**Genuinely ambiguous (defer to owner):**
+- Reporter explicitly says "I don't have the full picture yet" or equivalent
+- Contradictory requirements that need a product decision
+- Missing critical information that only the owner can provide
+- ONLY defer when the WHAT is unclear, never when the HOW is complex
+
+🚨 **Owner auto-approval:** If workspace config has `Owner Slack ID` and the Slack message author matches that ID, the submission is **pre-approved by definition**. The owner IS the authority — never defer back to them. Route as "clear spec" (Step 8A) regardless of scope. If spec is genuinely unclear, ask clarifying questions in-thread instead of deferring.
+
+🚨 **Staleness check (old reports):** Before dispatching a fix for a bug report older than 7 days, evaluate whether the issue is still relevant. Check: is the affected code/feature still the same? Has it been fixed by another commit? Ask in-thread if genuinely unclear. Do NOT blindly dispatch fixes for month-old reports without staleness evaluation.
 
 ### Step 5: Route to Correct Repo
 
@@ -210,23 +267,23 @@ curl -s -X POST "https://slack.com/api/reactions.add" \
 
 **Single-repo channel (legacy):** If config has `## Repo Routing`, match keywords in the bug report text against routing rules. If no match, use the default repo.
 
-Create the GitHub issue in the matched repo:
+Create the GitHub issue in the matched repo via `github-issue-manager` subagent:
 
-```bash
-gh issue create \
-  --repo "OWNER/REPO" \
-  --title "Bug: [Brief description]" \
-  --body "## Bug Report
+🚨 **NEVER use `gh issue create` directly.** Global CLAUDE.md mandates the `github-issue-manager` subagent for ALL GitHub issue operations. A PreToolUse hook enforces this — direct `gh issue` calls WILL be blocked.
 
-**Source:** Slack #CHANNEL_NAME
-**Reporter:** @username
-**Thread:** https://DOMAIN.slack.com/archives/CHANNEL_ID/pTIMESTAMP
-
-## Description
-[Content of the Slack message]
-
----
-*Imported from Slack by bug-intake*"
+```
+Task tool → subagent_type: "github-issue-manager"
+  prompt: "Create issue in OWNER/REPO:
+    Title: Bug: [Brief description]
+    Body:
+    ## Bug Report
+    **Source:** Slack #CHANNEL_NAME
+    **Reporter:** @username
+    **Thread:** https://DOMAIN.slack.com/archives/CHANNEL_ID/pTIMESTAMP
+    ## Description
+    [Content of the Slack message]
+    ---
+    *Imported from Slack by bug-intake*"
 ```
 
 ### Step 6: Fix, Test, Deploy (Small Bugs)
@@ -287,45 +344,103 @@ If the local skill has `QA mode: separate_channel` and `## Override:` sections, 
 
 ### Step 8: Big Work
 
-1. Add `:hourglass:` reaction (instead of `:eyes:`)
+**8A: Clear spec (dispatch immediately):**
+1. Keep `:eyes:` reaction (processing, not deferred)
 2. Create GitHub issue
-3. Reply in thread: "Noted — needs owner approval. Created issue #N for tracking."
+3. Reply in thread: "Tracked as issue #N. Dispatching for implementation."
+4. Route to CTO Agent for implementation (same as Step 6 pipeline)
+5. 🚨 **Report dispatch outcome back to thread.** After the dispatch completes (success or failure), reply in the Slack thread with the result: "Fix deployed for #N" or "Blocked on [reason] — see #N." Never leave a thread at "dispatching" without a follow-up status.
+
+**8B: Genuinely ambiguous (defer to owner):**
+
+🚨 **Poka-yoke:** If workspace config has `Owner Slack ID` and the message author matches, you MUST NOT reach 8B. Owner submissions are auto-approved (Step 4). If you're here with an owner message, go back to 8A.
+
+1. **Remove `:eyes:`** if present, then add `:hourglass:` — deferred items MUST have `:hourglass:`, NEVER `:eyes:`. Using `:eyes:` on deferred items breaks the "Whose Turn" scanner (Step 9) because `:eyes:` threads expect a deployed fix, not an owner approval.
+2. Create GitHub issue
+3. Reply in thread: "Needs clarification. Created issue #N — what's unclear: [specific question]."
 4. Report to current operator in chat
 
-### Step 9: Verification Loop
+### Step 9: Thread Follow-Up Scanner ("Whose Turn?")
 
-On subsequent scans, check two things:
+On every scan iteration, check ALL open threads using one universal rule: **whose turn is it to respond?**
 
-**A. Threads with `:eyes:` (awaiting verification):**
+This replaces the old emoji-gated Step 9A/9B/9C with a single mechanism that works regardless of which emoji is on the top-level message. No more bugs from wrong emoji causing the wrong scan path.
 
-- **Reporter confirms fix works** -> Close GitHub issue, replace `:eyes:` with `:white_check_mark:`
-- **Reporter says still broken** -> Fix again, re-deploy, update thread, keep `:eyes:`
-- **No response after 2 days** -> 🚨 First run **QA Backlog Auditing** (below) to verify they genuinely haven't responded (check emoji states + thread replies). Only then @mention the reporter in-thread asking for verification
-- **No response after 7 days** (5 days after first @mention) -> Send second @mention: "Following up — this fix is still pending your verification. Please test when you can." This is the final nudge.
-- **After second @mention with no response** -> Accept as permanent state. `:eyes:` stays. Report as "stale unverified" in morning reports under Tier 1 (Auto-handled), not Tier 2. No auto-closure ever. See `references/design-decisions.md` for rationale.
+**9.0: Get all open threads**
 
-**B. Threads with `:white_check_mark:` (resolved — reopened check):**
+```bash
+# Get recent channel messages (top-level)
+conversations.history channel=CHANNEL_ID limit=50
 
-Scan threads of checkmarked messages for **new human replies posted AFTER the bot's last message**. This catches the case where someone replied with a follow-up bug in a thread we already marked as resolved.
+# Filter: threads WITHOUT :white_check_mark: on top-level = unclosed
+# For each unclosed thread with replies (reply_count > 0):
+conversations.replies channel=CHANNEL_ID ts=THREAD_TS
+```
 
-If found:
+**9.1: Classify each thread by last responder**
+
+For each unclosed thread, look at the **last message** in the thread:
+
+| Last message from | Action |
+|---|---|
+| **Human** (no `bot_id`) without bot `:eyes:` reaction on that reply | **Bot's turn** — process this reply immediately (see 9.2) |
+| **Human** with bot `:eyes:` reaction on that reply | Already processed — skip |
+| **Bot** and < ping threshold since bot's message | **Human's turn** — waiting for response, skip |
+| **Bot** and ≥ ping threshold since bot's message | **Overdue** — ping the expected responder (see 9.3) |
+
+🚨 **This is emoji-agnostic.** Whether the top-level has `:eyes:` or `:hourglass:` doesn't matter. The only question is: who spoke last in the thread, and has the other side responded?
+
+**9.2: Process human reply (Bot's turn)**
+
+🚨 **IDENTIFY THE SPEAKER FIRST.** Before classifying the reply content, check the `user` field on the message to determine WHO replied. Never assume — check the actual user ID against known identities (owner, QA operators, reporters). The speaker determines the classification:
+- **Owner** replying to a QA thread they weren't assigned to → this is owner feedback/process correction, NOT a QA response
+- **QA operator** replying → this is a QA response (approval/rejection)
+- **Reporter** replying → this is verification feedback
+- **Someone not tagged in the thread** → they're providing unsolicited feedback; acknowledge but don't misclassify as QA
+
+🚨 **RETAIN ORIGINAL ASSIGNEE.** When re-submitting a fix after rejection, tag the SAME person who was originally assigned (check the bot's original QA submission message in the thread). Never switch assignees — if QA_PERSON was the original tester, re-tag QA_PERSON, not QA_PERSON_B.
+
+Read the reply content and classify semantically:
+
+| Classification | Indicators | Action |
+|---|---|---|
+| **Approval / Confirmation** | "approved", "pass", "lgtm", "works", "confirmed", "looks good", "yes", "do it", "go ahead", "proceed", thumbs up, or similar affirmative | Close GitHub issue, replace top-level emoji with `:white_check_mark:`, add `:eyes:` to reply. **🚨 SILENT CLOSE — do NOT post a reply message.** Reactions only. No "Confirmed. Closing." — that's noise that wastes the confirmer's attention. |
+| **Rejection / Still broken** | "rejected", "fail", "still broken", "doesn't work", "issue", "bug", error descriptions, screenshots of errors | Route back to fix → redeploy → reply in thread. Add `:eyes:` to reply |
+| **Question** | "?", "where", "how", "can't find", "don't understand" | Investigate → answer in thread. Add `:eyes:` to reply |
+| **Owner approval on deferred item** | Reply from owner in an `:hourglass:` thread, any affirmative | Remove `:hourglass:`, add `:eyes:` to reply. **Update GitHub issue:** remove `hourglass` label, add `owner-approved-explicitly` label, add comment with approval context. THEN dispatch for implementation (CTO Agent). 🚨 Acknowledging in Slack without updating GitHub = lost tracking. |
+| **Owner decline** | "not now", "backlog", "later" | Keep `:hourglass:`, add `:eyes:` to reply. Log: "Owner deferred #N." |
+| **Ambiguous** | Can't classify with confidence | Read full thread context. When genuinely unclear, ask in-thread: "Want me to proceed with this, or is there more context?" Add `:eyes:` to reply. |
+
+**9.3: Ping overdue threads (Human's turn, no response)**
+
+| Threshold | Action |
+|---|---|
+| 2 days since bot's last message | @mention the expected responder in-thread |
+| 7 days (5 days after first ping) | Second @mention (final nudge) |
+| After second ping | Accept as permanent state. Report as "stale unverified." No auto-closure ever. See `references/design-decisions.md` for rationale. |
+
+The "expected responder" is whoever the bot's last message was directed at (QA person, reporter, or owner).
+
+🚨 **Before pinging:** First run **QA Backlog Auditing** (below) to verify they genuinely haven't responded. Check emoji states + thread replies. Only then ping.
+
+**9.4: Reopen check (`:white_check_mark:` threads)**
+
+Separately, scan threads of resolved messages for **new human replies posted AFTER the bot's last message**. This catches follow-up bugs in threads we already marked as resolved.
+
+🚨 **Content-awareness — filter before reopening:**
+- **Confirmation replies** ("done", "fixed", "thanks", "works now", ✅ in text) → NOT a reopen. Leave checkmark.
+- **New bug details** (new symptoms, "still broken", "also X doesn't work", additional context) → Genuine reopen. Process below.
+
+🚨 **Autonomy rule:** Reopens are processed autonomously — same as Step 6. Do NOT defer to user. Report as Tier 1 (auto-handled), NOT Tier 2 (needs you).
+
+If genuine reopen found:
 1. Remove `:white_check_mark:`, add `:eyes:` (re-open for processing)
 2. Read the new reply to understand the follow-up issue
-3. Process as a new small bug (fix, test, deploy, communicate)
-4. Log: "Reopened thread — follow-up bug reported after resolution"
+3. Create GitHub issue with the follow-up details + Slack thread link
+4. Reply in Slack thread: "Reopened — follow-up tracked as #N."
+5. Route to triage (Step 4) — may be small bug, big work, or ambiguous
 
-**Why this matters:** Without this check, a resolved thread with a new reply is invisible to the scan (checkmark = skip). The reporter's follow-up gets lost.
-
-**C. Threads with `:hourglass:` (big work — owner response check):**
-
-Scan `:hourglass:` threads for new owner replies (replies without bot `:eyes:` reaction):
-
-- **Owner approved** → Remove `:hourglass:`, route to implementation (CTO Agent). Add `:eyes:` to owner's reply.
-- **Owner answered questions** → Update GitHub issue with answers. Add `:eyes:` to reply. Re-evaluate: if scope is now clear and small, implement. If still big, keep deferred with updated context.
-- **Owner declined** ("not now", "backlog", "later") → Keep `:hourglass:`. Add `:eyes:` to reply. Log: "Owner deferred #N."
-- **No response** → No action (deadline rules per local override).
-
-This loop applies universally. Local overrides may add additional verification steps (e.g., separate QA channel) on top of this.
+This loop applies universally. Local overrides may add additional processing (e.g., QA channel specifics) on top of this.
 
 ---
 
@@ -379,13 +494,13 @@ https://{domain}.slack.com/archives/{channel_id}/p{ts_without_dot}
 
 When auditing pending-qa issues against Slack QA channel:
 
-**Always check reaction state before reporting backlog.** A QA submission with `:white_check_mark:` reaction means it was auto-closed — <TEAMMATE>'s reply is NOT expected.
+**Always check reaction state before reporting backlog.** A QA submission with `:white_check_mark:` reaction means it was auto-closed — QA_PERSON's reply is NOT expected.
 
 **Audit procedure:**
 1. Get list of GitHub issues with `pending-qa` label
 2. For each corresponding Slack QA thread, check:
    - Does thread have `:white_check_mark:` reaction? → Auto-closed, not waiting
-   - Does thread have replies from <TEAMMATE> (non-bot user)? → Responded
+   - Does thread have replies from QA_PERSON (non-bot user)? → Responded
    - Neither? → **Genuinely waiting**
 3. Report only genuinely waiting items as backlog
 4. Clean up: Remove `pending-qa` label from closed GitHub issues

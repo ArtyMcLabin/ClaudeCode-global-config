@@ -1,6 +1,6 @@
 ---
 name: apps-script
-description: Google Apps Script development best practices learned from production. Use when building Apps Script automation, payment API integrations, Google Sheets menu functions, modal dialogs, or Poka Yoke quality gates. Covers UI dialog philosophy, API field discovery, submission architecture (source_amount vs transfer_amount), clasp CLI logging, and gate flow design.
+description: Google Apps Script development best practices learned from production. Use when building Apps Script automation, payment API integrations, Google Sheets menu functions, modal dialogs, Poka Yoke quality gates, or running Apps Script functions from CLI. Covers UI dialog philosophy, API field discovery, submission architecture (source_amount vs transfer_amount), clasp CLI logging, run-appscript.sh function execution, and gate flow design.
 user-invocable: false
 ---
 
@@ -35,6 +35,8 @@ NOT generic best practices. Specific philosophies discovered through production 
 - Don't show counts without names. "7 missing" is useless — list the actual names
 - Don't show information that's inherently obvious (e.g., pre-submission "not yet in Airwallex" for employees about to be submitted)
 - Show only actionable information
+- **Tables with monetary columns MUST include a total row** (count + sum). No exceptions — user always needs the total
+- **Currency formatting**: USD → `$X.XX`, non-USD → `CUR X.XX`. Never show `USD 627.00` — use `$627.00`. Use a shared formatter (e.g., `fmtAmt`) to prevent branch-specific inconsistencies
 
 ## API Amount Fields — Don't Guess Names
 
@@ -78,6 +80,31 @@ Sending `transfer_amount` in target currency for USD-sourced transfers:
 
 Sending `source_amount` = $365: provider charges exactly $365.
 
+## Running Apps Script Functions from CLI
+
+🚨 **Run functions yourself — never ask the user to run them from the Apps Script editor.**
+
+Use `~/.claude/scripts/run-appscript.sh` — calls the Apps Script Execution API directly via REST. Independent of `clasp push` login (both work simultaneously).
+
+```bash
+bash ~/.claude/scripts/run-appscript.sh "<SCRIPT_ID>" resetAllTriggers
+```
+
+Script IDs are in each project's `.clasp.json` (`scriptId` field).
+
+### Auth: `~/.clasprc-run.json`
+
+If expired or missing:
+```bash
+clasp login --creds "~\Downloads\client_secret_REDACTED.apps.googleusercontent.com.json" --use-project-scopes
+cp ~/.clasprc.json ~/.clasprc-run.json
+clasp login  # Restore default login for clasp push
+```
+
+### Prerequisites per project
+
+`appsscript.json` needs `"executionApi": { "access": "MYSELF" }` and `.clasp.json` needs `"projectId": "personal-461121"`.
+
 ## Clasp CLI Logging
 
 ```bash
@@ -87,8 +114,52 @@ clasp push --force  # Deploy changes
 ```
 
 - Logs available after execution completes
-- Use for debugging when `clasp run` isn't configured
-- `clasp run` requires API executable deployment setup — not always worth the config
+
+## Formula Testing via Temp Sheet
+
+🚨 **When debugging IMPORTRANGE, MATCH, or complex formula failures** that MCP reads alone can't diagnose — test formulas programmatically via Apps Script.
+
+**Pattern:** Write a diagnostic function that creates a temp sheet, writes formula variants, evaluates them server-side, reads results, logs pass/fail, deletes temp sheet. No user interaction needed.
+
+**Template:**
+```javascript
+function diagTestFormulas() {
+  var ss = SpreadsheetApp.openById('TARGET_SHEET_ID');
+  var tempSheet;
+  try {
+    var existing = ss.getSheetByName('__DIAG_TEMP__');
+    if (existing) ss.deleteSheet(existing);
+    tempSheet = ss.insertSheet('__DIAG_TEMP__');
+
+    var tests = [
+      '=MATCH("*Pattern*",\'SheetName\'!A1:Z1,0)',
+      // Add formula variants to compare...
+    ];
+    var labels = ['Test description'];
+
+    for (var i = 0; i < tests.length; i++) {
+      tempSheet.getRange(i + 1, 1).setFormula(tests[i]); // HARDCODED-CELL-OK: temp diagnostic sheet
+    }
+    SpreadsheetApp.flush();
+    Utilities.sleep(5000); // IMPORTRANGE needs time to resolve
+
+    var results = tempSheet.getRange(1, 1, tests.length, 1).getValues(); // HARDCODED-CELL-OK: origin
+    Logger.log('=== FORMULA TEST RESULTS ===');
+    for (var j = 0; j < results.length; j++) {
+      var val = results[j][0];
+      var status = (val === '' || String(val).indexOf('#') === 0) ? 'FAIL' : 'OK';
+      Logger.log('Test ' + (j + 1) + ': ' + status + ' -> ' + JSON.stringify(val) + ' -- ' + labels[j]);
+    }
+    return 'Check logs.';
+  } finally {
+    if (tempSheet) { try { ss.deleteSheet(tempSheet); } catch (_) {} }
+  }
+}
+```
+
+**Workflow:** Write function in project repo → `clasp push` → `run-appscript.sh` → `clasp logs` → interpret results. Clean up diagnostic file after.
+
+**When to use:** IMPORTRANGE + MATCH failures, cross-sheet reference debugging, formula evaluation that differs between API reads and live sheet, data validation conflicts masking formula errors.
 
 ## Poka Yoke Gates
 

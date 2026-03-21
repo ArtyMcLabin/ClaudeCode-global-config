@@ -29,7 +29,7 @@ When you modify one skill, check these others for consistency:
 | If you change... | Also check... | Why |
 |-----------------|---------------|-----|
 | Bug-intake emoji states | dev-loop (scans for same emojis) | Dev-loop relies on emoji meanings defined in bug-intake |
-| Bug-intake Shared Channel Registry | GH_Coordinator CLAUDE.md Phase 2 | Coordinator scans these channels |
+| Bug-intake Shared Channel Registry | RepoCoordinator CLAUDE.md Phase 2 | Coordinator scans these channels |
 | Deploy mode values | All per-repo bug-intake configs | They declare deploy mode per the schema |
 | Issue-handler evidence format | CTO Agent expectations (see Contract below) | Handler packages evidence for CTO |
 | Dev-loop scope matrix | autonomous-issue-dispatch pipeline | Scope categories must match |

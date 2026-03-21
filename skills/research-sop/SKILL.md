@@ -132,6 +132,7 @@ Take Perplexity output and:
 | No sources cited | Claims are unverified | Ask for citations or mark Unknown |
 | Research contradicts your code | Either research is wrong or code changed | Verify against actual implementation |
 | "Seems like" / "Probably" | Speculation not fact | Mark as Unknown |
+| Blog post on someone's site attributed as their product | Content ≠ ownership | Check repo ownership, author field, first-person vs third-person language. **Never persist unverified attributions to sheets/registry.** Verify first, write second. When challenged, verify IMMEDIATELY. |
 
 ---
 

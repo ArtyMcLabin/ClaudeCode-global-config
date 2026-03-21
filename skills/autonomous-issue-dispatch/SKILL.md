@@ -35,7 +35,7 @@ Claude Code receives issues (bugs OR features), diagnoses them, implements fixes
 │  - Rejection: Update issue → Route directly to CTO (skip Handler)│
 │  - Approval: Close issue → Add checkmark to thread              │
 │                                                                 │
-│  Skill: .claude/skills/bug-intake-override/SKILL.md             │
+│  Skill: .claude/skills/bug-intake-override/SKILL.md                      │
 └─────────────────────┬───────────────────────────────────────────┘
                       │
         ┌─────────────┴─────────────┐
@@ -115,7 +115,7 @@ Claude Code receives issues (bugs OR features), diagnoses them, implements fixes
 | Component | Purpose | Project Defines |
 |-----------|---------|-----------------|
 | **Bug Intake** | Receive reports, create issues, notify | Channel ID, QA mode, repo routing |
-| **QA Submission** | Submit for review, notify reporter | QA process, notification channel. Currently: <PROJECT_C> only. Other workspaces use deploy-gate (<COMPANY_A>: approval-required) or auto-stage (<PROJECT_B>). |
+| **QA Submission** | Submit for review, notify reporter | QA process, notification channel. Currently: MyProjectA only. Other workspaces use deploy-gate (YourCompany: approval-required) or auto-stage (ProjectB). |
 
 > **Generalized flows:**
 > - `~/.claude/skills/bug-intake/SKILL.md` — common scan/triage/fix/communicate procedure. Per-repo configs extend with `## Override:` sections.
@@ -125,11 +125,11 @@ Claude Code receives issues (bugs OR features), diagnoses them, implements fixes
 
 | Workspace | Slack Domain | Bug Channel | Repos |
 |-----------|-------------|-------------|-------|
-| **<BRAND>** | `<BRAND>` | `#cf-bugs-qa` (unified) | <PROJECT_C> |
-| **<COMPANY_A> HQ** | `<WORKSPACE>` | `#bugs` | <REPO_NAME>, <REPO_NAME>, <REPO_NAME> |
-| **<PROJECT_B>** | `<WORKSPACE_B>` | `#bugs-general` | <REPO_NAME>, <PROJECT_B>_Website, <REPO_NAME>-schema |
+| **YourBrand** | `yourbrand` | `#cf-bugs-qa` (unified) | MyProjectA |
+| **CompanyHQ** | `yourcompanyhq` | `#bugs` | CompanyProject_NextJS, yourcompany-site, CompanyProject_AI |
+| **ProjectB** | `projectb-hq` | `#bugs-general` | ProjectB_Bot, ProjectB_Website, projectb-schema |
 
-**<REPO_NAME> special case:** When invoked locally, scans Google Sheet (manager feedback) instead of Slack. When dispatched externally, handles Slack-routed issue + optionally scans Sheet with user approval. See `<LOCAL_PATH>\<REPO_NAME>\.claude\skills\bug-intake-override\SKILL.md`.
+**CompanyProject_AI special case:** When invoked locally, scans Google Sheet (manager feedback) instead of Slack. When dispatched externally, handles Slack-routed issue + optionally scans Sheet with user approval. See `~/repos/CompanyProject_AI\.claude\skills\bug-intake\SKILL.md`.
 
 ### Unified Pipeline
 
@@ -182,6 +182,21 @@ When user directly asks Claude Code to implement something ("implement this", "b
 4. **QA Submission** — Per project's qa-submission skill. No exceptions.
 
 **The direct request path skips Bug Intake (no channel to scan) and Handler (no bug to diagnose for features).** But CTO Agent and QA are mandatory for non-trivial work.
+
+### Self-Discovered Work (Auto-Dispatch)
+
+🚨 When Claude Code identifies a needed feature, bug, or capability gap during work — **dispatch to CTO Agent immediately in background**. NEVER ask "Want me to build it?" or "Should I implement this?"
+
+**Rationale:** CTO Agent runs in its own context window (minimal token cost to orchestrator). User may be AFK. Asking blocks progress on obvious engineering decisions.
+
+**Flow:**
+1. Identify the gap (missing feature, broken behavior, missing capability)
+2. Create GitHub issue (via `github-issue-manager`) if one doesn't exist
+3. Dispatch to CTO Agent (`strategic-cto-planner`) via background Task — immediately
+4. Continue with other work while CTO runs
+5. When CTO completes: audit output, deploy, submit QA
+
+**Exception:** Destructive/irreversible changes (data deletion, breaking APIs, major architectural pivots) still need user confirmation.
 
 **What counts as non-trivial?**
 - Touches 3+ files
@@ -298,10 +313,10 @@ For autonomous issue dispatch to work, each repo needs:
 ```
 [ ] .claude/skills/bug-intake-override/SKILL.md - workspace config (channel ID, QA mode, deploy mode, repo routing)
     Global base: ~/.claude/skills/bug-intake/SKILL.md
-    Override example: <PROJECT_C>/.claude/skills/bug-intake-override/SKILL.md
+    Override example: MyProjectA/.claude/skills/bug-intake-override/SKILL.md
 [ ] .claude/skills/dev-loop-override/SKILL.md - continuous scanning override (optional)
     Global base: ~/.claude/skills/dev-loop/SKILL.md
-    Override example: <PROJECT_C>/.claude/skills/dev-loop-override/SKILL.md
+    Override example: MyProjectA/.claude/skills/dev-loop-override/SKILL.md
 [ ] .claude/skills/qa-submission/SKILL.md - QA process (required for repos with dedicated QA channels; other repos rely on deploy-gate or approval-required mode)
 ```
 
@@ -334,6 +349,19 @@ For autonomous issue dispatch to work, each repo needs:
 1. CTO reports blocker
 2. Issue moves to "blocked" status
 3. Dispatcher skips on future runs until unblocked
+
+### Needs Owner Decision (Dilemma Escalation)
+
+**Symptom:** Epic needs breakdown, requirements ambiguous, architectural fork with no clear answer, conflicting acceptance criteria.
+
+**Recovery:**
+1. Post in the issue's Slack thread (or open new one in the project's bug/QA channel). Tag owner with: the specific dilemma, recommended option(s) with tradeoffs, default action if no response.
+2. Also print the dilemma in the terminal (owner may be in session).
+3. Label issue `blocked`, move on to other work.
+4. Owner responds in Slack → next scan iteration picks it up and proceeds.
+5. Owner responds in terminal → proceed immediately.
+
+**This is NOT a cop-out for complexity.** Big scope with clear spec = dispatchable. Only escalate when the WHAT is genuinely unclear or requires a product decision you can't make.
 
 ### QA Rejected
 
@@ -486,7 +514,7 @@ QA RULES:
 |-------|----------|---------|
 | issue-dispatcher | `~/.claude/skills/issue-dispatcher/` | Queue triage |
 | issue-handler | `~/.claude/skills/issue-handler/` | Diagnosis |
-| bug-intake | `~/.claude/skills/bug-intake/` (global) + `.claude/skills/bug-intake-override/` (per-project config) | Intake + notification |
-| dev-loop | `~/.claude/skills/dev-loop/` (global) + `.claude/skills/dev-loop-override/` (per-project override) | Continuous scanning loop |
+| bug-intake | `~/.claude/skills/bug-intake/` (global) + `.claude/skills/bug-intake/` (per-project config) | Intake + notification |
+| dev-loop | `~/.claude/skills/dev-loop/` (global) + `.claude/skills/dev-loop/` (per-project override) | Continuous scanning loop |
 | qa-submission | `.claude/skills/qa-submission/` (per-project) | QA + notification |
 | strategic-cto-planner | `~/.claude/agents/` | Fix orchestration |

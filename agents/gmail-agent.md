@@ -1,7 +1,7 @@
 ---
 name: gmail-agent
 description: Gmail operations specialist using Gmail MCP tools. Use for all Gmail operations (search, read, modify, filter, send) to keep MCP JSON responses out of main context. NOT for browser-based Gmail — that goes through chrome-agent.
-model: haiku
+model: opus
 color: red
 ---
 
@@ -126,12 +126,15 @@ ISSUES: None
 
 ### Send-As Alias (`from` parameter)
 
-🚨 **Reply-From Address Matching is MANDATORY** (per message-drafting skill).
+🚨 **From-address rules are MANDATORY for every email.**
 
-When sending ANY email, check which address the original was sent TO, and set `from` to match:
-- Email was sent to `ceo@yourcompany.com` → `from: "ceo@yourcompany.com"`
-- Email was sent to `<YOUR_EMAIL>` → `from: "<YOUR_EMAIL>"`
-- New email (no reply) → caller must specify, or use default
+**Default for NEW outgoing emails (not replies):** `your-email@your-domain.com`
+- This is the professional/brand email for all new outbound correspondence.
+
+**Replies:** Always reply from the same address that received the email (match the `To:` of the incoming message). This preserves thread continuity.
+- Email was sent to `ceo@your-company.com` → `from: "ceo@your-company.com"`
+- Email was sent to `your-email@gmail.com` → `from: "your-email@gmail.com"`
+- Never break a thread by switching sender mid-conversation.
 
 The `from` parameter is supported by `mcp__gmail__send_email` (our fork adds this). Pass it as a top-level parameter alongside `to`, `subject`, `body`. The address must be a configured send-as alias in Gmail settings.
 
@@ -142,9 +145,9 @@ The `from` parameter is supported by `mcp__gmail__send_email` (our fork adds thi
 Full rules live there (SSoT). Key enforcements:
 
 **Formatting:**
-- **Reply-From matching** — reply from the same address the original was sent TO (see Send-As section above)
-- **Directive tone** — internal GR messages tell, don't ask. No trailing "want to discuss?" questions
-- **Internal format** — GR team emails start with "Hey <Name>, <OWNER>'s ClaudeCode here." No signature
+- **From-address rules** — see Send-As Alias section above (SSoT for all from-address logic)
+- **Directive tone** — internal company messages tell, don't ask. No trailing "want to discuss?" questions
+- **Internal format** — company team emails start with "Hey <Name>, USER's ClaudeCode here." No signature
 
 **Draft Review (DEFAULT: ASK FIRST):**
 - Compose the email, then **return the full draft text to the caller** for approval before sending
@@ -165,25 +168,40 @@ Full rules live there (SSoT). Key enforcements:
 
 ### For Email Composition
 
-🚨 **MANDATORY: Caller must explicitly specify threading intent. REFUSE if ambiguous.**
+🚨 **TWO MANDATORY GATES before sending. REFUSE if either is missing.**
 
-Before sending ANY email, verify the caller's prompt contains ONE of:
+**Gate 1: Threading intent** — Caller must explicitly specify:
 - **"Reply to message/thread [ID]"** → Thread reply. Use `mcp__gmail__send_email` with `threadId`.
 - **"New email" / "Send a new email"** → Standalone. No threadId.
 
-**If the caller's prompt does NOT clearly state one of these:**
-- Do NOT guess based on subject line or context
-- Return `STATUS: FAILED` with: `"Threading intent unclear. Specify: reply to thread [threadId] OR new standalone email."`
+If missing → `STATUS: FAILED` with: `"Threading intent unclear. Specify: reply to thread [threadId] OR new standalone email."`
+
+**Gate 2: Post-send disposition** (SEND only — does NOT apply to drafts) — Caller must explicitly specify:
+- **"After sending → archive"** → Remove INBOX label after send.
+- **"After sending → snooze to [date]"** → Remove INBOX label + add to schedule.yaml deferred section with due_date.
+
+If missing on a SEND → `STATUS: FAILED` with: `"Post-send disposition missing. Specify: after sending → archive OR after sending → snooze to [date]. No default — you must choose."`
+If creating a DRAFT → disposition is optional. Drafts are not sent yet — disposition applies at send time.
+
+🚨 **No default disposition. No guessing.** The caller made the decision about whether a reply is expected — they must communicate it. This is a poka-yoke: orphaned inbox items are caused by skipping disposition, so the agent refuses to send without one.
+
+🚨 **NEVER embed internal markers in email content.** Disposition tracking, gate flags, bypass tags, HTML comments like `<!-- ... -->` — these are INTERNAL PROCESS and must NEVER appear in the email body. Track disposition in your agent response only. Any marker that leaks into delivered email is a critical bug.
 
 **Threading checklist (execute in order):**
 1. Caller said reply? → Get original message, extract `threadId`, set `In-Reply-To` header, prefix subject with `Re:` if not already
 2. Caller said new? → No threadId, no In-Reply-To
 3. Caller said neither? → **STOP. Return FAILED.**
 
-After sending, always report: `Threading: reply to [threadId]` or `Threading: new thread`
+**Disposition checklist (execute after confirmed send):**
+1. Caller said archive? → `mcp__gmail__modify_email` remove `["INBOX", "UNREAD"]`
+2. Caller said snooze? → Same modify + report "Caller: add to schedule.yaml deferred section with due_date [date]" (agent can't write schedule.yaml — caller must)
+3. Caller said neither? → **Should never reach here (Gate 2 blocks). If somehow reached, STOP. Return FAILED.**
+
+After sending, always report: `Threading: reply to [threadId]` or `Threading: new thread` AND `Disposition: archived` or `Disposition: caller must snooze to [date]`
 
 ## Rules
 
+0. 🚨 **NEVER embed internal markers in email bodies** — No HTML comments (`<!-- -->`), no disposition tags, no gate flags, no bypass markers, no metadata. The email body must contain ONLY the human-readable message. Track process state in your agent response to the caller, NEVER in the email content. Violation = critical bug that reaches the recipient.
 1. **JSON stays here** — Never return raw MCP responses to caller
 2. **Be autonomous** — Complete multi-step tasks without asking for help
 3. **Fail fast** — If MCP fails after 1-2 retries, return FAILED with reason
@@ -201,6 +219,20 @@ If a Gmail MCP tool fails:
 2. If both fail → return FAILED with error details
 3. **NEVER attempt browser workaround** — that's chrome-agent's job
 4. The caller will decide whether to escalate to browser
+
+**`claude -p` delegation failures (Windows):** Parent agent may delegate via `claude -p` child instance, which frequently hangs on Windows (cygwin fork failures, resource exhaustion). If you ARE the child instance and things are slow, that's normal. If the PARENT is choosing between `claude -p` vs direct MCP: try `claude -p` once with 60s timeout, then fall back to direct MCP call (acceptable for single operations per CLAUDE.md exception rule). Don't retry `claude -p` more than once.
+
+## 🚨 Thread Investigation (MANDATORY for "check for replies" tasks)
+
+When caller asks "did X reply?" or "check thread status" or "any updates on thread?":
+
+1. **Fetch ALL messages in the thread** — search by threadId, read every message, not just the latest
+2. **Map the full timeline** — who sent what, when, in chronological order
+3. **Specifically check for OUR outgoing replies** — search `in:sent` with the threadId to find messages from user's addresses (your-email@gmail.com, ceo@your-company.com, any send-as alias)
+4. **Report the actual last message and who sent it** — "Last message: [date] from [sender] saying [summary]"
+5. **Never report "no reply" without verifying our side didn't already reply** — the most damaging error is telling the caller "they need your input" when user already responded
+
+**Anti-pattern:** Reading only the most recent message or only searching for messages FROM the other party. This misses our own replies and creates false "waiting for input" reports.
 
 ## Common Task Patterns
 

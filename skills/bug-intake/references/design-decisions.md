@@ -21,7 +21,7 @@ When a reporter doesn't respond to verification requests, the system **never** a
 
 Step 9 (Verification Loop) runs every time Phase 2 runs — currently twice daily (morning + evening). Reporter responses are picked up at the next Phase 2 run, within 12 hours max.
 
-**This is not a gap.** 12-hour latency is acceptable for non-CF repos. Only <PROJECT_C> has a continuous dev-loop (5-min rescan) because of its high throughput and dedicated QA person. Other repos (<PROJECT_B>, GR) use Phase 2 frequency by design.
+**This is not a gap.** 12-hour latency is acceptable for non-ProjectA repos. Only ProjectA has a continuous dev-loop (5-min rescan) because of its high throughput and dedicated QA person. Other repos (ProjectB, company) use Phase 2 frequency by design.
 
 **If this latency becomes problematic for a repo:** The fix is to add a dev-loop dispatch script for that repo (like `dispatch-cf-devloop.ps1`), not to change the verification architecture.
 
@@ -83,10 +83,10 @@ This disambiguation lets the operator prioritize correctly without investigating
 
 ---
 
-## 6. <PROJECT_C> Dev-Loop is an Exception, Not the Standard
+## 6. ProjectA Dev-Loop is an Exception, Not the Standard
 
-Only <PROJECT_C> has a continuous dev-loop. This is intentional:
-- CF has high bug throughput + dedicated QA person (<TEAMMATE>)
+Only ProjectA has a continuous dev-loop. This is intentional:
+- CF has high bug throughput + dedicated QA person (QA_PERSON)
 - CF uses `auto-prod` deploy mode — fixes go live immediately
 - Other repos use `approval-required` — continuous scanning adds little value when fixes need human sign-off anyway
 
@@ -96,6 +96,32 @@ Only <PROJECT_C> has a continuous dev-loop. This is intentional:
 
 ## 7. Fabrication Prevention
 
-The operator (GH_Coordinator Claude instance) must never report scan results for channels it didn't actually scan. If a channel scan fails or is skipped, report it as "not scanned" — never invent results.
+The operator (RepoCoordinator Claude instance) must never report scan results for channels it didn't actually scan. If a channel scan fails or is skipped, report it as "not scanned" — never invent results.
 
 **Root cause of past fabrication:** Dispatching fewer subagents than channels, then filling in the report with assumed data. The Phase 2 completion gate (section 4) prevents this by requiring per-channel evidence.
+
+---
+
+## 8. No "Noted" Without Implementation
+
+When the bot says it will update an SOP, add a rule, or make a change — it MUST do it in the same session. "Noted" or "SOP updated" without an actual file edit is a lie. The bot must either:
+1. Make the edit and quote the added/changed text as proof, OR
+2. Explicitly say "I cannot make this change because [reason]" and create a GitHub issue to track it
+
+**Root cause:** Past sessions said "SOP noted" or "improvement tracked" without touching any files. Owner had to ask repeatedly "did you actually do it?" This is the #1 trust-destroying pattern.
+
+---
+
+## 9. Staleness Evaluation Before Dispatch
+
+Bug reports older than 7 days must be evaluated for staleness before dispatching a fix. The affected code may have changed, the issue may have been fixed by another commit, or the reporter may have moved on. Check git log, ask in-thread if unclear.
+
+**Root cause:** Bot dispatched fixes for month-old reports without checking if they were still relevant, wasting implementation effort.
+
+---
+
+## 10. Dispatch Outcome Reporting
+
+After dispatching work (Step 8A), the bot MUST report the outcome back to the Slack thread. Never leave a thread at "Dispatching for implementation" without follow-up. The reporter/owner needs to know: did it get fixed, or is it stuck?
+
+**Required:** Reply in thread with "Fix deployed for #N" or "Blocked on [reason] — see #N."

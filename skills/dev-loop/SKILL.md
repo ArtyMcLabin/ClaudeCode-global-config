@@ -47,7 +47,7 @@ ANY code change request
 │                                                             │
 │  LARGE (new system, schema change, architecture)            │
 │  → CTO Agent orchestrates full pipeline                     │
-│  → Or defer if autonomous (big work rule)                   │
+│  → Size alone is NEVER a reason to defer or skip            │
 │                                                             │
 └─────────────────────────────────────────────────────────────┘
 ```
@@ -66,6 +66,7 @@ ANY code change request
 | 8 | **Report** | ✅ | ✅ | ✅ | Tell user: what changed, deployed (yes/no), QA status. |
 
 **Steps 4-7 are MANDATORY for every code change.** The Stop hook enforces this.
+
 
 ### 🚨 No Debug Code to Production
 
@@ -134,6 +135,21 @@ The qa-submission skill encapsulates the full QA workflow (GitHub issue, Slack f
 
 If the current project has no qa-submission skill, skip QA submission silently. Not all repos have a QA workflow — this is expected, not a gap.
 
+### 🚨 QA Responses Live in Slack, NEVER on GitHub
+
+QA operators (QA_PERSON, QA_PERSON_B, etc.) verify fixes and report pass/fail **exclusively in Slack** (the QA channel thread where the submission was posted). They do NOT comment on GitHub issues.
+
+**When checking QA status:**
+- ✅ Scan Slack QA channel threads for operator responses
+- ❌ NEVER look for QA operator comments on GitHub issues — they won't be there
+
+**When assessing the QA pipeline health:**
+- `pending-qa` label on GitHub = submitted, awaiting Slack verification
+- Absence of GitHub comments from QA operators is NORMAL, not a pipeline failure
+- To check if QA passed: read the Slack thread, not the GitHub issue
+
+**Anti-pattern (real incident, Mar 2026):** A session surveyed 186 `pending-qa` GitHub issues, found zero operator comments, and concluded "the entire QA pipeline is stuck." In reality, the QA operator was verifying ~15 items/day in Slack. The session looked in the wrong place and drew a false conclusion.
+
 ---
 
 ## Ad-Hoc Mode (Direct User Request)
@@ -178,7 +194,7 @@ User request → Investigate → Fix → Test → Commit → Deploy → QA → R
 
 ## Continuous Scan Mode
 
-**Trigger:** "Start dev loop" / "Run continuous scan" / "Scan and fix bugs" / "Cowork with <TEAMMATE>"
+**Trigger:** "Start dev loop" / "Run continuous scan" / "Scan and fix bugs" / "Cowork with QA_PERSON"
 
 Uses `~/.claude/skills/bug-intake/SKILL.md` for each scan iteration.
 
@@ -187,6 +203,38 @@ START (silently - no announcement message)
   │
   ▼
 ┌─── ITERATION ──────────────────────────────────────────────┐
+│                                                             │
+│  PHASE 0: UNCOMMITTED HOUSEKEEPING                          │
+│  Previous sessions sometimes leave uncommitted changes      │
+│  behind (context pressure, crashes, forgot to commit).      │
+│  These orphans block future dispatches ("WIP conflict")     │
+│  and accumulate until someone cleans them up.               │
+│                                                             │
+│  Procedure:                                                 │
+│    1. `git status --short` — any modified tracked files?    │
+│    2. If none → skip to Phase 1                             │
+│    3. For each modified file, check mtime:                  │
+│       `stat -c %Y <file>` (Unix/Git Bash on Windows)       │
+│       age_hours = (now - mtime) / 3600                      │
+│    4. If ALL modified files are < 5 hours old → skip        │
+│       (likely an active parallel session — don't touch)     │
+│    5. If ANY modified file is >= 5 hours old:               │
+│       a. `git diff` — review the changes                    │
+│       b. Assess: coherent fix/refactor? SSoT cleanup?       │
+│       c. Run tests (npm test or equivalent)                 │
+│       d. If tests pass → commit with descriptive message    │
+│       e. If tests fail → fix the test gap, then commit      │
+│       f. Push if repo deploys on push (auto-prod/stage)     │
+│    6. Log: "Housekeeping: committed N stale files (Xh old)" │
+│                                                             │
+│  Why 5 hours: Owner + parallel dev loops commit within ~2h. │
+│  5h is a safe upper bound — older = definitely orphaned.    │
+│                                                             │
+│  Anti-pattern (real incident, Mar 2026):                    │
+│  6 files left uncommitted by a previous session. Next       │
+│  session labeled them "user WIP" and refused to touch them. │
+│  4 of 8 actionable issues were skipped as "WIP conflict"    │
+│  when they could have been dispatched after a simple commit.│
 │                                                             │
 │  PHASE 1: INTAKE SCAN                                       │
 │  Run bug-intake skill (full scan of configured channels)    │
@@ -203,33 +251,104 @@ START (silently - no announcement message)
 │    - Issues from Phase 1 AND pre-existing GitHub issues     │
 │      are triaged together — one unified queue               │
 │                                                             │
+│  🚨 CANONICAL ISSUE QUERY — use this exact command:        │
+│    gh issue list --state open --json number,title,labels    │
+│      --limit 50                                             │
+│  NEVER use pre-filtered queries (--label, --search) as     │
+│  the primary scan — they miss issues. Filter AFTER fetch.   │
+│  After filtering out blocked/needs-info/pending-qa, sanity  │
+│  check: if < 3 issues remain on a repo with 50+ open       │
+│  issues, re-run with --limit 100 or broader filters.       │
+│                                                             │
 │  PHASE 3: PROCESS ACTIONABLE ISSUES                         │
 │  For each actionable issue (in priority order):             │
 │                                                             │
+│  🚨 CONTEXT BUDGET RULE — see "Investigation Depth" below  │
+│  The loop is a DISPATCHER, not an investigator.             │
+│  Deep codebase investigation belongs to the dispatched      │
+│  CTO/developer agent, not the loop orchestrator.            │
+│                                                             │
 │  Actionable issue →                                         │
-│    1. Run issue-handler:                                    │
-│       a. Ensure context (self-investigate: logs, codebase,  │
-│          database, Slack thread, related issues)             │
-│       b. If genuinely ambiguous: ask specific question,     │
-│          label needs-info, move to Blocked, continue        │
-│       c. Diagnose: query logs, reproduce, root cause        │
-│    2. Hand off diagnosis package to CTO Agent               │
-│       (strategic-cto-planner)                               │
-│    3. CTO orchestrates: Developer, QA Engineer,             │
+│    1. SHALLOW TRIAGE ONLY (loop orchestrator):              │
+│       a. Read issue body + comments (already loaded)        │
+│       b. Classify: small bug vs medium/large feature        │
+│       c. If genuinely ambiguous spec: label needs-info,     │
+│          move to Blocked, continue to next issue            │
+│    2. SMALL BUG (1-3 files, clear root cause):              │
+│       → Fix directly in the loop                            │
+│       → Investigate → Fix → Test → Deploy → QA              │
+│    3. ANYTHING ELSE (features, 4+ files, cross-module):     │
+│       → Dispatch to CTO Agent IMMEDIATELY                   │
+│       → Pass issue body + spec as prompt context            │
+│       → Do NOT read codebase files first                    │
+│       → CTO agent investigates in its own context           │
+│    4. CTO orchestrates: Developer, QA Engineer,             │
 │       Integration Tester, Completion Gate                   │
-│    4. TDD — all tests must pass before deploy               │
-│    5. Deploy per repo's deploy mode                         │
-│    6. Communicate result (per bug-intake Step 7)            │
-│    7. Submit for QA (per qa-submission, if applicable)      │
-│    8. Log: "Fixed #N, deployed/awaiting approval"           │
+│    5. TDD — all tests must pass before deploy               │
+│    6. Deploy per repo's deploy mode                         │
+│    7. Communicate result (per bug-intake Step 7)            │
+│    8. Submit for QA (per qa-submission, if applicable)      │
+│    9. Log: "Fixed #N, deployed/awaiting approval"           │
 │                                                             │
 │  Big work (flagged by Dispatcher) →                         │
-│    1. If from Slack: Add :hourglass: reaction               │
-│    2. Create/update GitHub issue                            │
-│    3. Reply in thread: "Noted — needs owner approval.       │
-│       Created issue #N for tracking."                       │
-│    4. Log: "Deferred #N (big work)"                         │
-│    ⚠️ Do NOT attempt big work autonomously.                 │
+│    FIRST: Re-read the full issue body. Classify:            │
+│    a) Clear spec (WHAT is defined) → Dispatch via CTO agent │
+│       Big scope with clear requirements is NOT blocked.     │
+│    b) Unclear spec (genuinely ambiguous) → Defer to owner   │
+│       1. If from Slack: Add :hourglass: reaction            │
+│       2. Create/update GitHub issue                         │
+│       3. Reply: "Needs owner clarification."                │
+│       4. Log: "Deferred #N (needs product decision)"        │
+│    ⚠️ "Big" ≠ "blocked". Only defer when WHAT is unclear.  │
+│                                                             │
+│  🚨 PARALLEL DISPATCH — maximize throughput:                │
+│    When multiple issues are ready, dispatch them in         │
+│    PARALLEL via worktree-isolated CTO agents. Don't         │
+│    serialize: "dispatch #1, wait, dispatch #2." Instead:    │
+│    "dispatch #1 + #2 + #3 simultaneously in worktrees."    │
+│    Merge results sequentially after agents complete.         │
+│    The only constraint is file conflict between issues —    │
+│    if two issues touch the same files, serialize those two. │
+│    Context budget is NOT a reason to serialize — worktree   │
+│    agents have their own context windows.                   │
+│                                                             │
+│  🚨 SIZE ≠ SKIP — the dispatch decision:                   │
+│    The ONLY reason to skip/defer an issue is genuinely      │
+│    unclear spec. NOT: "it's big", "it's lower priority",    │
+│    "it's aspirational", "it's complex."                     │
+│    Big + clear spec = dispatch. Small + unclear = defer.    │
+│    Priority ordering decides SEQUENCE, not WHETHER to do it.│
+│    If you have capacity (context, time), dispatch ALL       │
+│    clear-spec issues, not just the top-priority one.        │
+│                                                             │
+│  Anti-pattern (real incident, Mar 2026):                    │
+│  Session dispatched 1 issue, then listed 6 others as "not  │
+│  dispatched" with reasons like "lower priority" and "very   │
+│  large, aspirational." All 6 had clear specs. 3 had zero   │
+│  file conflicts. They could have been dispatched in         │
+│  parallel. Doing nothing is never better than doing         │
+│  something when the spec is clear.                          │
+│                                                             │
+│  🚨 MANDATORY ISSUE DISPOSITION TABLE                       │
+│  Every Continuous Scan iteration MUST produce a disposition │
+│  table accounting for ALL triaged issues:                   │
+│                                                             │
+│  | # | Issue | Disposition    | Evidence              |    │
+│  |---|-------|----------------|-----------------------|    │
+│  | 1 | #400  | Fixed directly | Commit abc123         |    │
+│  | 2 | #382  | Dispatched     | Agent ID xyz          |    │
+│  | 3 | #320  | Deferred       | "No acceptance criteria"|  │
+│                                                             │
+│  Valid dispositions:                                        │
+│    fixed, dispatched, deferred (reason), closed (reason),  │
+│    already-implemented, blocked (reason)                    │
+│  Invalid dispositions (stop hook flags these):             │
+│    "too large", "lower priority", "aspirational",          │
+│    "complex", "not dispatched"                             │
+│                                                             │
+│  If an issue has a clear spec, "deferred" requires a       │
+│  reason that is NOT about size/complexity.                  │
+│  Missing table = stop hook violation.                       │
 │                                                             │
 │  Verification response (reporter confirms) →                │
 │    1. Close GitHub issue                                    │
@@ -314,56 +433,57 @@ When a deferred item needs clarification or approval:
 
 **No Slack announcements for session start/end.** Only post to Slack for actual work items.
 
+### 🚨 Scan Integrity Rule
+
+Each scan iteration MUST actually execute its phases. "Empty scan" means Phase 1 returned 0 new items AND Phase 2 found 0 actionable issues — both phases must RUN.
+
+Logging a scan as "empty" without executing its phases is a stop hook violation. The 3-empty-scan exit requires 3 REAL scans (tools called, results evaluated), not 3 logged entries.
+
+**Anti-pattern (real incident, Mar 2026):** Session logged "scans 2 and 3 as also empty since the issue set is static" without calling `conversations.history`, `conversations.replies`, or `gh issue list`. Two scans were fabricated — no tools were invoked. The 3-empty-scan exit condition was met on paper but not in reality.
+
 ### Iteration Logging
 
-After each iteration, maintain a running log in chat:
+After each iteration, maintain a running log in chat. Keep it incremental — just what happened THIS iteration:
 
 ```
 ── Iteration 1 (14:30) ──────────────────────
 • Fixed #134 "caption not saving" → tests passed → deployed
 • Closed #131 (verified by reporter)
-• Deferred (NEW): "redesign sidebar" (big work)
-• Carried: #135 (billing), #202 (timestamps)
 • Dispatched: #172 (search rearchitecture), #165 (train button)
 ⏳ Waiting 5 minutes...
 
 ── Iteration 2 (14:35) ──────────────────────
 • No new bugs
-• No verification responses
 • Dispatch tracking: #172 → PR opened by dev agent | #165 → no activity yet
 ⏳ Waiting 5 minutes... (idle: 1/3)
-
-── Iteration 3 (14:40) ──────────────────────
-• No new bugs
-• Dispatch tracking: #172 → merged, QA submitted | #165 → in progress (3 commits)
-⏳ Waiting 5 minutes... (idle: 2/3)
 ```
 
 ### Session Summary (On Exit)
 
-Log summary in chat only (NO Slack post).
+Log summary in chat only (NO Slack post). **This is the ONLY full summary — do NOT repeat what iteration logs already said. No duplication.**
 
 **🚨 MANDATORY: Include timestamps** — the chat interface does NOT show when messages were generated. The user may read this summary hours later and needs to know exactly when the session ran and when this summary was produced.
+
+**Two sections — Development vs Logistics:**
 
 ```
 Dev loop complete. N iterations. (YYYY-MM-DD HH:MM — HH:MM local)
 
-Actions: Fixed #134, #135, #137. Pinged <TEAMMATE> on 5 overdue QA items. Deployed.
+**Development:** Fixed #134 (caption saving), #135 (billing). Dispatched #172 (search rearchitecture) — merged, QA submitted. Closed #131 (verified).
+**Logistics:** Pinged QA_PERSON on 5 overdue QA items. Deployed 2 pushes (CI success, Vercel Ready). Merged 2 stale worktrees from morning session.
 No activity: 0 new bugs, 0 QA responses
-
-Dispatched & tracking:
-  #172 search rearchitecture → merged, QA submitted, awaiting <TEAMMATE>
-  #165 train button → in progress (3 commits, no PR yet)
-
-Deferred (from before): #135 (billing), #202 (timestamps)
 
 _Summary generated: YYYY-MM-DD HH:MM local_
 ```
 
+**Category definitions:**
+- **Development** = issue work: fixes, features, dispatches, closures, QA submissions — what issues moved forward
+- **Logistics** = operational overhead: QA pings, Slack scans, worktree merges, deployment verification, housekeeping commits, stale cleanup
+
 **Format rules:**
 - First line: session time range (start — end)
 - Last line: when this specific summary text was generated (use system clock at time of writing)
-- **Lead with actions taken** (fixes, pings, deploys) — not "nothing happened"
+- **Lead with Development** (the value-producing work), then Logistics
 - **"No activity" = one line** for empty scans (0 new bugs, 0 QA responses, etc.)
 - **Skip empty categories entirely** — no "Fixed: none", "Closed: none"
 - **Don't mention irrelevant assessments** — issues you looked at but aren't actionable are noise the reader doesn't care about
@@ -382,6 +502,7 @@ Session logs are ephemeral (in-chat only) by default. To enable cross-session co
 1. Read `memory/dev-loop-log.md` if it exists
 2. Use the last 2-3 sessions as context: pending QA items, deferred work, dispatch tracking, stalled issues
 3. This avoids re-scanning already-fixed issues or losing track of dispatch status
+4. **Stale deferred re-evaluation:** If any item has been "Deferred (from before)" for 3+ consecutive sessions, re-read the FULL issue body and re-classify: is it genuinely blocked (unclear spec, needs owner decision), or was it wrongly categorized as blocked when it's actually dispatchable? Stale deferrals rot — they become self-reinforcing assumptions that no session challenges.
 
 **On each iteration end (POKA-YOKE — crash-safe persistence):**
 1. Overwrite the CURRENT SESSION's entry in `memory/dev-loop-log.md` with the latest cumulative state
@@ -393,7 +514,8 @@ Session logs are ephemeral (in-chat only) by default. To enable cross-session co
 2. Use this compact format — **only include categories that have content, skip empty ones:**
 ```
 ## YYYY-MM-DD HH:MM — HH:MM Trigger Name (N iterations, ~duration)
-**Actions:** Fixed #N (brief desc), pinged <TEAMMATE>, deployed X
+**Development:** Fixed #N (brief desc), dispatched #M, closed #K (verified)
+**Logistics:** Pinged QA_PERSON, deployed N pushes (CI success, Vercel Ready), merged stale worktrees
 **No activity:** 0 new bugs, 0 QA responses
 **Deferred (NEW):** #N (reason)
 **Deferred (from before):** #N (reason), #M (reason)
@@ -402,7 +524,8 @@ Session logs are ephemeral (in-chat only) by default. To enable cross-session co
 ```
 - Header: `HH:MM — HH:MM` = session start — session end (or "ongoing" if mid-session)
 - Footer: `Last updated` = system clock at time of writing this entry (crash-safe: if session dies, this shows when the last iteration completed)
-- **Actions** = lead line, always present. What you DID (fixes, closes, pings, deploys)
+- **Development** = issue work: fixes, features, dispatches, closures, QA submissions
+- **Logistics** = operational overhead: QA pings, Slack scans, worktree merges, deployment verification, housekeeping
 - **No activity** = one line for empty scans. Skip if there WAS activity
 - **Skip empty categories** — no "Fixed: none", "Closed: none", "Deferred (NEW): none"
 - **Don't log irrelevant assessments** — issues you looked at but aren't actionable are noise
@@ -472,6 +595,46 @@ Any deferred big work items this session?
 
 **Why this matters:** Calling bookkeeping "dispatch" creates false status. The owner thinks work is happening. It isn't. The next session sees "In Progress" and assumes someone else is working on it. The issue rots in fake-progress limbo — worse than being honestly backlogged.
 
+### 🚨 Investigation Depth — The Loop Is a Dispatcher, Not an Investigator
+
+**In Continuous Scan Mode, the loop orchestrator's job is TRIAGE and DISPATCH.** Deep codebase investigation (reading multiple source files, tracing data flows, analyzing component hierarchies) belongs to the dispatched CTO/developer agent — not the loop.
+
+**Why this matters:** Investigation consumes context tokens. The loop orchestrator has a finite context window shared across ALL issues in the iteration. Every file read, every grep, every "let me understand the architecture" burns tokens that could dispatch 3 more issues. Worse: the dispatched agent re-investigates anyway in its own context — making the loop's investigation pure waste.
+
+**Anti-pattern (real incident, Mar 2026):**
+```
+Session 1: Fix bug → Investigate #124 (read 6 files, trace data flow,
+           analyze component hierarchy) → "needs schema change, defer"
+Session 2: Fix bug → Investigate #124 AGAIN (fresh context, no memory)
+           → same conclusion → defer
+Session 3: Same. #99 (clear spec, no blockers) never gets dispatched
+           because investigation of #124 eats the context budget every time.
+```
+
+**The rule:**
+
+| Issue type | Loop orchestrator does | Dispatched agent does |
+|------------|----------------------|----------------------|
+| **Small bug** (1-3 files, clear cause) | Investigate + fix directly | N/A |
+| **Feature / medium+ scope** | Read issue body only → dispatch | Full investigation + implementation |
+| **Unclear spec** | Read issue body → label needs-info → skip | N/A |
+
+**Shallow triage checklist (what the loop MAY do):**
+- Read the GitHub issue body and comments
+- Check labels and dependencies
+- One quick grep to confirm a file/function exists (if needed for classification)
+- Classify scope: small bug → fix directly, everything else → dispatch
+
+**Deep investigation (what the loop must NOT do for non-small-bug issues):**
+- ❌ Reading multiple source files to understand architecture
+- ❌ Tracing data flows across components
+- ❌ Analyzing "how would I implement this"
+- ❌ Checking if a schema change is needed
+- ❌ Exploring alternative implementation approaches
+- ❌ Any investigation that takes >2 tool calls beyond reading the issue
+
+**If you catch yourself reading a 3rd source file for a non-bug issue, STOP.** You're investigating, not triaging. Dispatch to CTO agent with the issue body and let it investigate in its own context.
+
 ---
 
 ## TDD Requirements — Red-Green-Refactor
@@ -505,6 +668,27 @@ Any deferred big work items this session?
 1. **Automated test written and passing** — preferred
 2. **Manual verification performed and documented** — acceptable when automation isn't feasible (include the evidence: curl output, response time, screenshot)
 3. **Mathematical proof** — for performance/timeout issues, show the math works
+
+### UX Self-Assessment (UI Changes Only)
+
+When a change touches **any user-facing UI** (components, pages, forms, labels, buttons), run this checklist BEFORE submitting to QA:
+
+| Check | What to verify | Anti-pattern caught |
+|-------|---------------|---------------------|
+| **Labels are self-explanatory** | Every field label clearly communicates its purpose without needing documentation | "Post Name" when it's actually an internal codename |
+| **Required indicators are accurate** | Red asterisks (`*`) only appear on fields that can actually be empty. Pre-filled or always-populated fields should NOT show required markers | Asterisk on a field that has 4 defaults pre-selected |
+| **Purpose tooltips on non-obvious fields** | Fields whose purpose isn't immediately clear from the label have inline hints or tooltips explaining what they affect | "Priority" field with no indication of whether it affects AI output or is just for team coordination |
+| **Placeholder text is instructive** | Placeholders show realistic examples, not generic descriptions | `"Enter text here"` vs `"e.g., Emphasize teamwork, keep it under 200 words"` |
+| **No jargon without context** | Internal/technical terms visible to users include brief explanations | Showing "bundling_status" instead of "Processing Status" |
+| **Actions have clear consequences** | Buttons and actions communicate what will happen when clicked | "Submit" with no indication of where/how it submits |
+
+| **Visual screenshot check** | For layout/visualization changes, take a screenshot and review it yourself BEFORE showing to user or submitting QA | Shipping 4 UI iterations without once looking at the result — user has to say "take a screenshot and look at it yourself" |
+
+**This is a self-check, not a QA replacement.** QA still validates UX — but these are anti-patterns Claude can catch before wasting a QA cycle.
+
+**🚨 Screenshot-before-ship rule (visualization/layout changes):** When implementing visual features (dashboards, maps, charts, layout changes), take a playwriter screenshot and review it yourself AFTER each deploy. Do NOT present visual work to the user without first verifying it looks correct. This prevents multi-round "too big / too small / still broken" ping-pong.
+
+**Anti-pattern (real incident, Mar 2026):** Factory Map went through 8+ scaling iterations because the developer never took a screenshot to verify sizing before presenting to the user. Each round required a deploy + wait + user review + feedback. A single self-check screenshot after the first deploy would have caught "way too big" or "way too small" immediately.
 
 **INSUFFICIENT evidence (will result in wasted QA cycles):**
 - "npm test passes" alone — proves no regression, NOT that the fix works
@@ -552,15 +736,15 @@ For `approval-required` repos, the test results AND verification evidence are pa
 
 The loop reads `Deploy mode` from the repo's bug-intake config and adjusts behavior:
 
-### `auto-prod` (e.g., <PROJECT_C>)
+### `auto-prod` (e.g., ProjectA)
 - No stage environment. Tests pass locally → deploy to production.
 - Fast iteration. Acceptable risk because team is the only user.
 
-### `auto-stage` (e.g., <PROJECT_B>)
+### `auto-stage` (e.g., ProjectB)
 - Stage environment exists. Default branch = stage.
 - Push automatically after tests pass. Breaking stage is fine — fast iteration.
 
-### `approval-required` (e.g., <COMPANY_A>)
+### `approval-required` (e.g., YourCompany)
 - Production with live clients. No stage environment (yet).
 - **The loop still starts automatically** — bugs are scanned, triaged, fixed, and tested without asking.
 - **Deployment requires explicit developer approval.** Present:

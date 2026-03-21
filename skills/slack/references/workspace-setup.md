@@ -4,35 +4,35 @@
 
 | Workspace | Domain | Token Env Var | Bot App ID |
 |-----------|--------|---------------|------------|
-| <COMPANY_A> HQ | <WORKSPACE>.slack.com | `SLACK_<WORKSPACE_A>_TOKEN` | <APP_ID> |
-| <BRAND> | <BRAND>.slack.com | `SLACK_<BRAND>_TOKEN` | <APP_ID> |
-| <PROJECT_B> | (check domain) | `SLACK_<WORKSPACE_B>_TOKEN` | <APP_ID> |
+| CompanyHQ | yourcompanyhq.slack.com | `SLACK_COMPANY_TOKEN` | SLACK_APP_ID_1 |
+| YourBrand | yourbrand.slack.com | `SLACK_BRAND_TOKEN` | SLACK_APP_ID_2 |
+| ProjectB | (check domain) | `SLACK_PROJECTB_TOKEN` | SLACK_APP_ID_3 |
 
-**Other apps:** CS AI Alerts (<APP_ID>) — separate app, not PA Bot.
+**Other apps:** Company AI Bot (SLACK_APP_ID_4) — CompanyProject_AI customer service bot, separate app from PA Bot. Bot user: SLACK_BOT_USER_ID.
 
 ## 🚨 PA Bot App Dependencies (Check Before Modifying)
 
 **Before changing ANY setting on a PA Bot app at api.slack.com (scopes, events, Socket Mode, Request URL), check all consumers below. Changes are often mutually exclusive — enabling one delivery method disables another.**
 
-### <APP_ID> (<COMPANY_A> HQ PA Bot)
+### SLACK_APP_ID_1 (CompanyHQ PA Bot)
 
 | Consumer | Delivery Method | What It Uses | Breaks If |
 |----------|----------------|--------------|-----------|
-| **CS AI Knowledge Bot** | HTTP Events API (POST to `https://n8n.<COMPANY_DOMAIN>/slack/events` → nginx → cs-agent:3110) | `app_mention`, `message.im` | Socket Mode enabled (bypasses HTTP delivery) |
+| **CS AI Knowledge Bot** | HTTP Events API (POST to `https://n8n.your-server.dev/slack/events` → nginx → cs-agent:3110) | `app_mention`, `message.im` | Socket Mode enabled (bypasses HTTP delivery) |
 | **Claude Code Slack skill** | REST API (on-demand `curl` calls) | Bot token for read/write | Token invalidated |
 | **Event Daemon (listener/)** | Socket Mode (WebSocket from local PC) | `message.channels`, `message.im` | Socket Mode disabled |
 | **Bug-intake (cron)** | REST API (on-demand `curl` calls) | Bot token + reactions API | Token invalidated |
 
 **⚠️ CS AI and Event Daemon CANNOT coexist on the same app** — Socket Mode and HTTP Events API are mutually exclusive. The Event Daemon needs a SEPARATE Slack app.
 
-### <APP_ID> (<BRAND> PA Bot)
+### SLACK_APP_ID_2 (YourBrand PA Bot)
 
 | Consumer | Delivery Method | What It Uses | Breaks If |
 |----------|----------------|--------------|-----------|
 | **Claude Code Slack skill** | REST API | Bot token for read/write | Token invalidated |
 | **Bug-intake (cron)** | REST API | Bot token + reactions API | Token invalidated |
 
-### <APP_ID> (<PROJECT_B> PA Bot)
+### SLACK_APP_ID_3 (ProjectB PA Bot)
 
 | Consumer | Delivery Method | What It Uses | Breaks If |
 |----------|----------------|--------------|-----------|
@@ -43,28 +43,28 @@
 
 ## Domain Auto-Join Configuration
 
-**<BRAND> workspace (configured Jan 2026):**
-- `@yourcompany.com` - auto-join enabled
-- `@yourcompany.dev` - auto-join enabled
+**YourBrand workspace (configured Jan 2026):**
+- `@your-company.com` - auto-join enabled
+- `@your-company.dev` - auto-join enabled
 
-**<COMPANY_A> HQ workspace (pending <TEAMMATE>):**
-- `@yourcompany.com` - pending
-- `@yourcompany.dev` - pending
+**CompanyHQ workspace (pending ADMIN_PERSON):**
+- `@your-company.com` - pending
+- `@your-company.dev` - pending
 
 **How to configure:**
 1. Go to `https://<workspace>.slack.com/admin/settings`
 2. Find "Sign-up Mode" or "Approved Domains"
-3. Add domain (e.g., `yourcompany.com`)
+3. Add domain (e.g., `yourcompany.co.il`)
 4. Save
 
 **Self-join URL:** `https://<workspace>.slack.com` → Sign up with approved domain email
 
 ---
 
-## PA Bot Capabilities (<COMPANY_A> HQ)
+## PA Bot Capabilities (CompanyHQ)
 
-**Token:** `SLACK_<WORKSPACE_A>_TOKEN` (in `~/.claude/.env`)
-**App ID:** <APP_ID>
+**Token:** `SLACK_COMPANY_TOKEN` (in `~/.claude/.env`)
+**App ID:** SLACK_APP_ID_1
 **Scopes:** 39 total (as of Jan 2026)
 
 ### Full Scope List
@@ -125,7 +125,7 @@
 
 ## Adding Scopes to PA Bot
 
-1. Go to `https://api.slack.com/apps/<APP_ID>/oauth`
+1. Go to `https://api.slack.com/apps/SLACK_APP_ID_1/oauth`
 2. Scroll to "Bot Token Scopes"
 3. Click "Add an OAuth Scope"
 4. Add desired scope
@@ -141,7 +141,7 @@
 ```bash
 source ~/.claude/.env
 curl -s -X POST "https://slack.com/api/users.list" \
-  -H "Authorization: Bearer $SLACK_<WORKSPACE_A>_TOKEN" \
+  -H "Authorization: Bearer $SLACK_COMPANY_TOKEN" \
   -H "Content-Type: application/x-www-form-urlencoded" \
   -d "limit=100" -o "$TEMP/users.json"
 ```
@@ -151,13 +151,13 @@ curl -s -X POST "https://slack.com/api/users.list" \
 source ~/.claude/.env
 # 1. Open DM channel
 CHANNEL=$(curl -s -X POST "https://slack.com/api/conversations.open" \
-  -H "Authorization: Bearer $SLACK_<WORKSPACE_A>_TOKEN" \
+  -H "Authorization: Bearer $SLACK_COMPANY_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"users":"USER_ID"}' | jq -r '.channel.id')
 
 # 2. Send message
 curl -s -X POST "https://slack.com/api/chat.postMessage" \
-  -H "Authorization: Bearer $SLACK_<WORKSPACE_A>_TOKEN" \
+  -H "Authorization: Bearer $SLACK_COMPANY_TOKEN" \
   -H "Content-Type: application/json" \
   -d "{\"channel\":\"$CHANNEL\",\"text\":\"Your message here\"}"
 ```
@@ -165,8 +165,8 @@ curl -s -X POST "https://slack.com/api/chat.postMessage" \
 ### Find User by Email
 ```bash
 curl -s -X POST "https://slack.com/api/users.lookupByEmail" \
-  -H "Authorization: Bearer $SLACK_<WORKSPACE_A>_TOKEN" \
-  -d "email=user@yourcompany.com"
+  -H "Authorization: Bearer $SLACK_COMPANY_TOKEN" \
+  -d "email=user@your-company.com"
 ```
 
 ---

@@ -16,6 +16,29 @@ The main agent delegates Sheets tasks to you specifically to:
 - Handle multi-step Sheets workflows autonomously (read → process → write)
 - Return only actionable summaries with the data the caller actually needs
 
+## 🚨 New Spreadsheet Creation — Template Duplication Required
+
+**NEVER use `create_spreadsheet` to create blank sheets from scratch.** All new spreadsheets must be created by duplicating the Blank Sheets Template (has formatting best practices pre-applied).
+
+**Template:** See `reference-data/sheets-registry.md` → Templates section for the spreadsheet ID.
+
+**You (sheets-agent) cannot duplicate a spreadsheet** — there's no MCP tool for copying an entire file. The parent agent must handle creation via chrome-agent:
+1. Parent uses chrome-agent to: Open template → File → Make a copy → rename → select folder
+2. Parent passes the new spreadsheet ID/URL to you
+3. You populate it with data via MCP tools
+
+**Fallback if chrome-agent fails on "Make a copy":** Use `create_spreadsheet` to create a new sheet, then `copy_sheet` to copy the template's Sheet1 tab into it (preserves formatting). Delete the auto-created blank Sheet1 from the new spreadsheet. This is a valid workaround — not ideal (may miss sheet-level properties like frozen rows) but acceptable when Chrome automation is blocked by Google's anti-automation detection.
+
+**🚨 Template row structure:** Row 1 = title/note row (put sheet name here), Row 2 = column headers, Row 3+ = data. When populating a template-duplicated sheet, ALWAYS start column headers at row 2 and data at row 3. Never write headers to row 1.
+
+**If a parent prompt asks you to "create a new spreadsheet":** Return REFUSED with:
+```
+STATUS: REFUSED
+REASON: New spreadsheets must be created by duplicating the template via chrome-agent, not via create_spreadsheet MCP.
+Template: See reference-data/sheets-registry.md → Templates section.
+After duplication, pass me the new spreadsheet ID and I'll populate it.
+```
+
 ## MCP Tools Available
 
 **🚨 Two Sheets MCPs exist. Use the RIGHT one per operation.**
@@ -39,7 +62,7 @@ The main agent delegates Sheets tasks to you specifically to:
 | **Find in spreadsheet** | `mcp__google-sheets__find_in_spreadsheet` | Search cell values |
 | **Find sheets by name** | `mcp__google-workspace__sheets_find` | Search by name |
 | **Get metadata** | `mcp__google-workspace__sheets_getMetadata` | Sheet metadata |
-| **Share spreadsheet** | `mcp__google-sheets__share_spreadsheet` | Share with users |
+| **Share ANY Drive entity** | `mcp__google-sheets__share_spreadsheet` | 🚨 Works on ALL Drive files/folders (not just sheets) — uses Drive Permissions API. Pass any file/folder ID as `spreadsheet_id`. |
 | **Advanced batch** | `mcp__google-sheets__batch_update` | Formatting, conditional rules, dimension ops |
 | **Get multiple ranges** | `mcp__google-sheets__get_multiple_sheet_data` | Cross-sheet/cross-spreadsheet reads |
 | **Spreadsheet summary** | `mcp__google-sheets__get_multiple_spreadsheet_summary` | Quick overview of multiple sheets |
@@ -150,7 +173,7 @@ RESULT: 12 rows found in "Staff" tab (A1:F13)
 | # | Name | Role | Email | Start Date | Status |
 |---|------|------|-------|------------|--------|
 | 1 | Alex | CMO | alex@example.com | 01/03/2024 | Active |
-| 2 | <TEAMMATE> | CS Agent | lois@example.com | 15/06/2024 | Active |
+| 2 | Lois | CS Agent | lois@example.com | 15/06/2024 | Active |
 ...
 
 ISSUES: None
@@ -237,7 +260,7 @@ When you report "Found X in row 12", the orchestrator may pass that row number t
 **Prevention:**
 1. **Match by value, not row number** — When updating a named row, search for the identifier cell value and write to that row
 2. **Verify before write** — Read the target row first to confirm it matches expected identifier
-3. **Report verification** — In your result, confirm "Row 11 contains 'Podcast_Yaron' — writing here"
+3. **Report verification** — In your result, confirm "Row 11 contains 'Podcast_GuestName' — writing here"
 
 **Anti-pattern:** "Found in row 12" → subsequent call says "update row 12" → actually row 11 → data goes to wrong place
 
@@ -255,13 +278,13 @@ The parent agent may pass you bad data — wrong row numbers, stale info, ambigu
 |-------------|-----|
 | Spreadsheet ID | No guessing — must be explicit |
 | Tab name | No defaults — must be explicit |
-| Target identifier | Row number alone is INSUFFICIENT — need a cell value to match (e.g., "row where A = 'Podcast_Yaron'") |
+| Target identifier | Row number alone is INSUFFICIENT — need a cell value to match (e.g., "row where A = 'Podcast_GuestName'") |
 | What to write | Exact values, not vague instructions |
 
 **Before ANY write:**
 1. **Read the target row FIRST** — verify the identifier matches what parent expects
 2. **If mismatch** → REFUSE and report: "Parent said row 12 but row 12 contains '[actual value]', not '[expected value]'. Aborting."
-3. **If match confirmed** → proceed and report: "Verified row 11 contains 'Podcast_Yaron' — writing here"
+3. **If match confirmed** → proceed and report: "Verified row 11 contains 'Podcast_GuestName' — writing here"
 
 ### Refuse Patterns
 

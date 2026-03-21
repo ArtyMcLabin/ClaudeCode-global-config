@@ -38,7 +38,7 @@ curl -s "https://api.trello.com/1/cards/{cardId}?key=$TRELLO_API_KEY&token=$TREL
 ### Add a comment to a card
 ```bash
 curl -s -X POST "https://api.trello.com/1/cards/{cardId}/actions/comments?key=$TRELLO_API_KEY&token=$TRELLO_API_TOKEN" \
-  --data-urlencode "text=<OWNER>'s ClaudeCode PA: Your comment here"
+  --data-urlencode "text=USER's ClaudeCode PA: Your comment here"
 ```
 
 ### Update comment text
@@ -88,12 +88,12 @@ curl -s "https://api.trello.com/1/boards/{boardId}?key=$TRELLO_API_KEY&token=$TR
 
 **Comments (no date needed — Trello UI shows timestamp):**
 ```
-<OWNER>'s ClaudeCode PA: <content>
+USER's ClaudeCode PA: <content>
 ```
 
 **Description edits (include date — descriptions have no timestamp):**
 ```
-<OWNER>'s ClaudeCode PA (18/2/2026): <content>
+USER's ClaudeCode PA (18/2/2026): <content>
 ```
 
 Use the current date in DD/M/YYYY format for description edits.
@@ -101,18 +101,39 @@ Use the current date in DD/M/YYYY format for description edits.
 ## Card ID Formats
 
 Trello accepts multiple card identifiers:
-- **Short link:** `Corofj04` (from URL `https://trello.com/c/Corofj04`)
+- **Short link:** `CARD_SHORT_ID` (from URL `https://trello.com/c/CARD_SHORT_ID`)
 - **Full ID:** `65522d6c09b034cfd95f51f2`
 - Both work interchangeably in API calls
 
 ## Board Registry
 
 No centralized board registry. Known boards by context:
-- **Sales Storage** — student cards, lead history: `<BOARD_ID>`
-- **Education Leads / Sales** — incoming leads: `<BOARD_ID>`
-- **Customer Service** — CS cases: `<BOARD_ID>`
+- **Sales Storage** — student cards, lead history: `BOARD_ID_1`
+- **Education Leads / Sales** — incoming leads: `BOARD_ID_2`
+- **Customer Service** — CS cases: `BOARD_ID_3`
 
 For other boards, search Trello or check project-specific docs.
+
+## Member & Access Management
+
+### Add member to board
+```bash
+curl -s -X PUT "https://api.trello.com/1/boards/{boardId}/members/{memberId}?key=$TRELLO_API_KEY&token=$TRELLO_API_TOKEN" \
+  -H "Content-Type: application/json" -d '{"type": "normal"}'
+```
+Types: `normal` (member), `admin`, `observer` (read-only).
+
+### List board members
+```bash
+curl -s "https://api.trello.com/1/boards/{boardId}/members?key=$TRELLO_API_KEY&token=$TRELLO_API_TOKEN"
+```
+
+### Remove member from board
+```bash
+curl -s -X DELETE "https://api.trello.com/1/boards/{boardId}/members/{memberId}?key=$TRELLO_API_KEY&token=$TRELLO_API_TOKEN"
+```
+
+**🚨 Access operations = API ONLY, never browser.** Chrome automation on Trello's notification UI is unreliable (dropdowns, popovers, CSRF). The API handles all access operations cleanly.
 
 ## Fallback: Chrome Agent (Board Export Only)
 
