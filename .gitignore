@@ -1,0 +1,30 @@
+# Include only .md files and settings.json
+# Exclude everything else by default
+*
+
+# Then include what we want
+!.gitignore
+!*.md
+!settings.json
+!agents/
+!agents/*.md
+!output-styles/
+!output-styles/*.md
+!skills/
+!skills/*/
+!skills/**/*.md
+!skills/**/
+!skills/**/*.py
+!skills/**/*.js
+!skills/**/*.ts
+!skills/**/*.mjs
+!skills/**/*.cjs
+!skills/**/*.sh
+!reference-data/
+!reference-data/*.md
+!scripts/
+!scripts/*.py
+!scripts/*.ps1
+!scripts/*.sh
+!lib/
+!lib/*.py
